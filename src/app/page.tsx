@@ -163,21 +163,21 @@ const REVIEWS = [
   {
     name: 'Kubra Khan',
     role: 'Verified Patient',
-    avatar: '/images/smile-1.jpg',
+    avatar: '/images/review-kubra.jpg',
     quote:
       'Such a calm, spotless clinic. Everything was explained clearly before treatment started, and I never felt rushed.',
   },
   {
     name: 'Mirza Gohar Rasheed',
     role: 'Verified Patient',
-    avatar: '/images/smile-2.jpg',
+    avatar: '/images/review-gohar.jpg',
     quote:
       'Professional team and genuine care at both visits. Dr. Saad makes complicated procedures feel effortless.',
   },
   {
     name: 'Merub Ali',
     role: 'Verified Patient',
-    avatar: '/images/smile-3.jpg',
+    avatar: '/images/review-merub.jpg',
     quote:
       'Gentle and aesthetic-focused care. My whitening and finishing looked completely natural, never overdone.',
   },
@@ -747,6 +747,73 @@ export default function HomePage() {
           </div>
         </section>
 
+        {/* 4B. FEATURED CLINIC VISITS (Understated 2-Card Editorial Section) */}
+        <section
+          id="in-our-chair"
+          data-anim="up"
+          className="rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
+        >
+          <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
+            <div className="max-w-2xl">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#6A7276]">
+                Clinic Moments
+              </div>
+              <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-[#0F1012] sm:text-5xl">
+                In Our Chair
+              </h2>
+            </div>
+            <p className="max-w-sm text-sm leading-relaxed text-[#5A6266]">
+              Quiet confidence built on real clinic visits, gentle technique, and natural aesthetic results at DWA Lahore.
+            </p>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <article
+              data-anim="left"
+              className="group overflow-hidden rounded-[28px] bg-[#0F1012] text-white shadow-sm sm:rounded-[34px]"
+            >
+              <div className="overflow-hidden">
+                <img
+                  src="/images/featured-kubra.jpg"
+                  alt="Kubra Khan visiting Dr. Saad Naveed and Dr. Ramsha at DWA Lahore"
+                  className="h-[380px] w-full object-cover object-top transition duration-500 group-hover:scale-105 sm:h-[420px]"
+                />
+              </div>
+              <div className="p-7 sm:p-8">
+                <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">
+                  Patient Visit · DHA Phase 5
+                </div>
+                <h3 className="mt-2 text-2xl font-extrabold">Kubra Khan</h3>
+                <p className="mt-3 text-sm leading-relaxed text-neutral-300">
+                  &ldquo;Best dental experience ever! The team was professional and friendly, and the results were amazing. Dr. Saad and his staff made me feel at ease.&rdquo;
+                </p>
+              </div>
+            </article>
+
+            <article
+              data-anim="right"
+              className="group overflow-hidden rounded-[28px] bg-[#0F1012] text-white shadow-sm sm:rounded-[34px]"
+            >
+              <div className="overflow-hidden">
+                <img
+                  src="/images/featured-clinic-care.jpg"
+                  alt="Dr. Saad Naveed during a gentle dental consultation at DWA Lahore"
+                  className="h-[380px] w-full object-cover object-center transition duration-500 group-hover:scale-105 sm:h-[420px]"
+                />
+              </div>
+              <div className="p-7 sm:p-8">
+                <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">
+                  In-Chair Care · Specialist Team
+                </div>
+                <h3 className="mt-2 text-2xl font-extrabold">Dr. Saad Naveed</h3>
+                <p className="mt-3 text-sm leading-relaxed text-neutral-300">
+                  &ldquo;Calm, modern, and unhurried consultations where every patient receives personal attention with zero rush and painless precision.&rdquo;
+                </p>
+              </div>
+            </article>
+          </div>
+        </section>
+
         {/* 5. HOW ONLINE TOKEN WORKS (3 Steps) */}
         <section
           id="process"
@@ -836,7 +903,7 @@ export default function HomePage() {
               <div key={rev.name} data-anim="flip-up" className={`d-${idx + 1} rounded-[24px] bg-white p-6 text-[#0F1012]`}>
                 <div className="flex items-center gap-3">
                   <img
-                    src={siteSettings[`img_smile_${idx + 1}`] || rev.avatar}
+                    src={rev.avatar}
                     alt={rev.name}
                     className="h-11 w-11 rounded-full object-cover"
                   />

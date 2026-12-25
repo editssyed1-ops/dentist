@@ -6,7 +6,7 @@
   html {
     background: #ECEEF0;
     color: #0F1012;
-    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-body), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
     overflow-x: clip;
     width: 100%;
@@ -16,31 +16,150 @@
     width: 100%;
     margin: 0;
     background: #ECEEF0;
+    font-family: var(--font-body), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Editorial luxury serif strictly on section & card headings (Hero H1 stays crisp sans) */
+  h2, h3 {
+    font-family: var(--font-display), "Playfair Display", Georgia, serif;
+    letter-spacing: -0.02em;
+  }
+
+  /* Sculpted designer numeric font across all KPIs, prices, token codes & dates */
+  .tabular-nums {
+    font-family: var(--font-num), "Space Grotesk", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.025em;
+  }
+
+  /* Tactile spring response on every button, link pill, and interactive element */
+  button,
+  a {
+    transition:
+      transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.22s ease,
+      border-color 0.22s ease,
+      color 0.22s ease,
+      opacity 0.22s ease;
+  }
+  button:active:not(:disabled),
+  a:active {
+    transform: scale(0.95) !important;
+  }
+
+  /* Specular light sheen sweep on primary rounded-full buttons */
+  button.rounded-full,
+  a.rounded-full {
+    position: relative;
+    overflow: hidden;
+  }
+  button.rounded-full:hover:not(:disabled),
+  a.rounded-full:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 26px -10px rgba(15, 16, 18, 0.38);
+  }
+  button.rounded-full::after,
+  a.rounded-full::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      115deg,
+      transparent 0%,
+      transparent 38%,
+      rgba(255, 255, 255, 0.26) 50%,
+      transparent 62%,
+      transparent 100%
+    );
+    transform: translateX(-125%);
+    pointer-events: none;
+  }
+  button.rounded-full:hover::after,
+  a.rounded-full:hover::after {
+    transform: translateX(125%);
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Animated expanding underline on header navigation links */
+  header nav a {
+    position: relative;
+  }
+  header nav a::before {
+    content: "";
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 4px;
+    height: 1.5px;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    opacity: 0.7;
+  }
+  header nav a:hover::before {
+    transform: scaleX(1);
+  }
+
+  /* Elevated tactile focus glow on form controls */
+  input:focus,
+  select:focus,
+  textarea:focus {
+    box-shadow: 0 0 0 3px rgba(15, 16, 18, 0.08), 0 8px 20px -12px rgba(15, 16, 18, 0.25);
+    transform: translateY(-1px);
+    transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  }
+
+  /* Tactile hover depth on article & bento cards */
+  article {
+    transition:
+      transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.3s ease;
+  }
+  article:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 24px 50px -22px rgba(15, 16, 18, 0.35);
+  }
+
+  /* Smooth hover nudge on icons inside interactive buttons/links */
+  button:hover svg,
+  a:hover svg {
+    transform: translate(1.5px, -1px) scale(1.06);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
-/* Moving white / ice-blue / silver shimmer gradient for Hero heading */
-@keyframes shimmerFlow {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
+/* =========================================================
+   HIGH-CONTRAST FORWARD-ONLY HERO SHIMMER (R -> E only!)
+   No muddy dark fade, no backward ping-pong loop.
+   ========================================================= */
+@keyframes shimmerForward {
+  0% { background-position: 130% 50%; }
+  78% { background-position: -30% 50%; }
+  100% { background-position: -30% 50%; }
 }
 .hero-shimmer-text {
   background: linear-gradient(
-    115deg,
-    #ffffff 0%,
-    #dbeafe 22%,
-    #93c5fd 40%,
-    #1e293b 52%,
-    #e2e8f0 68%,
-    #ffffff 85%,
-    #bfdbfe 100%
+    100deg,
+    #F8FAFC 0%,
+    #E2E8F0 28%,
+    #FFFFFF 42%,
+    #93C5FD 50%,
+    #FFFFFF 58%,
+    #E2E8F0 72%,
+    #F8FAFC 100%
   );
-  background-size: 260% 260%;
+  background-size: 280% 100%;
+  background-repeat: no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: shimmerFlow 6.5s ease-in-out infinite;
+  filter: drop-shadow(0 2px 18px rgba(147, 197, 253, 0.22));
+  animation: shimmerForward 4.2s cubic-bezier(0.35, 0, 0.25, 1) infinite;
 }
 
 /* Rotating circular consultation badge */
@@ -79,7 +198,7 @@
 
 /* =========================================================
    BULLETPROOF DIRECTIONAL & 3D SCROLL ANIMATIONS
-   Pure GPU transform (no clip-path IntersectionObserver bugs!)
+   Pure GPU transform (re-triggers smoothly every scroll!)
    ========================================================= */
 [data-anim] {
   opacity: 0;
@@ -119,10 +238,6 @@
 .d-3 { transition-delay: 210ms !important; }
 .d-4 { transition-delay: 280ms !important; }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hero-shimmer-text,
   .animate-spin-slow,
@@ -134,6 +249,7 @@
   .hero-shimmer-text {
     color: #ffffff;
     background: none;
+    filter: none;
   }
   [data-anim] {
     opacity: 1 !important;

@@ -5,18 +5,17 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        tealdeep: '#0E2A2F',
-        tealmid: '#163D44',
-        ivory: '#F6F2EB',
-        travertine: '#EAE2D4',
-        brass: '#C29B61',
-        brassdark: '#9F7A42',
-        ink: '#162225',
-        slatewarm: '#4D5E62',
+        obsidian: '#0F1012',
+        canvas: '#ECEEF0',
+        limeaccent: '#E3F574',
+        ink: '#0F1012',
+        muted: '#5A6266',
       },
       fontFamily: {
-        serif: ['"Libre Baskerville"', 'Georgia', 'serif'],
-        sans: ['"DM Sans"', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-body)', '"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', '"Playfair Display"', 'Georgia', 'serif'],
+        serif: ['var(--font-display)', '"Playfair Display"', 'Georgia', 'serif'],
+        num: ['var(--font-num)', '"Space Grotesk"', 'system-ui', 'sans-serif'],
       },
     },
   },

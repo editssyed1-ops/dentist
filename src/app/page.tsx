@@ -534,20 +534,6 @@ export default function HomePage() {
                 </Link>
               </div>
 
-              {/* 98% Loyal Patients Monochrome Card */}
-              <div className="mt-10 inline-flex items-center gap-4 rounded-[22px] border border-white/15 bg-white/10 p-3 pr-5 backdrop-blur-md">
-                <img
-                  src="/images/smile-1.jpg"
-                  alt="Smiling patient"
-                  className="h-14 w-14 rounded-[14px] object-cover grayscale"
-                />
-                <div>
-                  <div className="tabular-nums text-2xl font-extrabold leading-none text-white">
-                    98%
-                  </div>
-                  <div className="mt-1 text-xs text-neutral-300">loyal Lahore patients</div>
-                </div>
-              </div>
             </div>
 
             <div className="hidden lg:col-span-6 lg:block" />

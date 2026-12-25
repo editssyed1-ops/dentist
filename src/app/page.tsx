@@ -77,61 +77,83 @@ const FALLBACK_SERVICES: Service[] = [
     id: 1,
     name: 'Root Canal & Fillings',
     category: 'General Dentistry',
-    description: 'Precision painless cleaning and shade-matched restorations that save your natural tooth.',
+    description:
+      'Precision painless rotary cleaning and shade-matched composite restorations that save your natural tooth.',
     duration_min: 45,
     price_pkr: 12000,
     image_url: '/images/root-canal.jpg',
   },
   {
     id: 2,
-    name: 'Cosmetic Veneers & Whitening',
-    category: 'Cosmetic Dentistry',
-    description: 'Ultra-thin porcelain veneers and sensitivity-free whitening matched to your natural shade.',
-    duration_min: 45,
-    price_pkr: 25000,
-    image_url: '/images/veneers.jpg',
-  },
-  {
-    id: 3,
-    name: 'Dental Implants & Surgery',
-    category: 'Restorative Dentistry',
-    description: 'Permanent biocompatible titanium fixtures and lifelike porcelain crowns by Dr. Saad Naveed.',
+    name: 'Dental Implants & Oral Surgery',
+    category: 'Surgical Procedure',
+    description:
+      'Permanent biocompatible titanium fixtures and lifelike porcelain crowns placed by Dr. Saad Naveed.',
     duration_min: 60,
     price_pkr: 85000,
     image_url: '/images/implants.jpg',
   },
   {
+    id: 3,
+    name: 'Cosmetic Veneers & Whitening',
+    category: 'Cosmetic Dentistry',
+    description:
+      'Ultra-thin porcelain veneers and sensitivity-free teeth whitening matched to your natural enamel shade.',
+    duration_min: 45,
+    price_pkr: 25000,
+    image_url: '/images/veneers.jpg',
+  },
+  {
     id: 4,
     name: 'Orthodontics & Clear Aligners',
     category: 'Orthodontics',
-    description: 'Discreet clear aligners and comfortable braces designed for teens and adults.',
+    description:
+      'Discreet clear aligners and comfortable modern braces crafted for teens and adults.',
     duration_min: 30,
     price_pkr: 15000,
     image_url: '/images/step-plan.jpg',
   },
 ];
 
-const PASTEL_CARDS = [
+const STEPS = [
   {
-    bg: 'bg-[#C7CEFA]',
-    title: 'General dentistry',
-    serviceIdx: 0,
-    desc: 'Your comfort is our priority, from the moment you step into our clinic to your follow-up visit.',
-    bullets: ['Routine check-ups and cleanings', 'Painless root canal therapy', 'Tooth-colored fillings'],
+    num: '01',
+    title: 'Book Your Live Token',
+    desc: 'Choose your Lahore branch, doctor, and treatment in under a minute. Get an instant daily DL token number synced with reception.',
+    image: '/images/step-book.jpg',
   },
   {
-    bg: 'bg-[#E2F4EA]',
-    title: 'Cosmetic dentistry',
-    serviceIdx: 1,
-    desc: 'Natural aesthetics carefully matched to your face shape, enamel tone, and everyday confidence.',
-    bullets: ['Porcelain veneers & smile design', 'Sensitivity-free teeth whitening', 'Discreet clear aligners'],
+    num: '02',
+    title: 'Digital Scan & Clear Plan',
+    desc: 'Arrive right near your turn. Review scans, honest timelines, and exact PKR fees with your specialist before any treatment begins.',
+    image: '/images/step-plan.jpg',
   },
   {
-    bg: 'bg-[#F7F1B2]',
-    title: 'Restorative dentistry',
-    serviceIdx: 2,
-    desc: 'Permanent, durable solutions that bring back comfortable biting and long-term oral health.',
-    bullets: ['Biocompatible dental implants', 'Natural porcelain crowns & bridges', 'Full-mouth rehabilitation'],
+    num: '03',
+    title: 'Painless Care & Follow-Up',
+    desc: 'Gentle modern techniques keep every visit calm. Your full token and visit history remain saved in your patient account.',
+    image: '/images/step-care.jpg',
+  },
+];
+
+const SMILES = [
+  {
+    image: '/images/smile-1.jpg',
+    label: 'Porcelain Veneers',
+    meta: '2 Clinical Visits',
+    note: 'Balanced shade matching with natural enamel translucency.',
+  },
+  {
+    image: '/images/smile-2.jpg',
+    label: 'Implant Crown Restoration',
+    meta: 'Full Bite Restored',
+    note: 'Strong, natural chewing comfort built for long-term durability.',
+  },
+  {
+    image: '/images/smile-3.jpg',
+    label: 'Clear Aligner Finishing',
+    meta: 'Custom Arch Plan',
+    note: 'Discreet alignment tailored comfortably for everyday wear.',
   },
 ];
 
@@ -141,21 +163,21 @@ const REVIEWS = [
     role: 'Verified Patient',
     avatar: '/images/smile-1.jpg',
     quote:
-      'Such a calm, spotless clinic. Everything was explained clearly before treatment started, and I never felt rushed at any point.',
+      'Such a calm, spotless clinic. Everything was explained clearly before treatment started, and I never felt rushed.',
   },
   {
     name: 'Mirza Gohar Rasheed',
     role: 'Verified Patient',
     avatar: '/images/smile-2.jpg',
     quote:
-      'Professional team and genuine care at both visits. Dr. Saad makes complicated procedures feel completely effortless.',
+      'Professional team and genuine care at both visits. Dr. Saad makes complicated procedures feel effortless.',
   },
   {
     name: 'Merub Ali',
     role: 'Verified Patient',
     avatar: '/images/smile-3.jpg',
     quote:
-      'Love how gentle and aesthetic-focused the clinic is. My whitening and finishing looked natural, never overdone.',
+      'Gentle and aesthetic-focused care. My whitening and finishing looked completely natural, never overdone.',
   },
 ];
 
@@ -169,7 +191,7 @@ export default function HomePage() {
   const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
 
-  // Inline Book Online state
+  // Live inline token form state
   const [branch, setBranch] = useState('DHA Phase 5');
   const [selectedDoctorId, setSelectedDoctorId] = useState('1');
   const [selectedServiceId, setSelectedServiceId] = useState('1');
@@ -183,7 +205,6 @@ export default function HomePage() {
   const [bookError, setBookError] = useState('');
   const [issuedToken, setIssuedToken] = useState<IssuedToken | null>(null);
 
-  // Fetch live catalog + queue from Cloudflare D1
   useEffect(() => {
     let active = true;
     fetch('/api/catalog')
@@ -206,7 +227,7 @@ export default function HomePage() {
     };
   }, []);
 
-  // Scroll-reveal transitions matching the video's smooth section choreography
+  // Smooth scroll-reveal animations on every card and section
   useEffect(() => {
     const els = Array.from(document.querySelectorAll('.reveal'));
     if (!('IntersectionObserver' in window)) {
@@ -222,7 +243,7 @@ export default function HomePage() {
           }
         });
       },
-      { threshold: 0.12, rootMargin: '0px 0px -40px 0px' }
+      { threshold: 0.1, rootMargin: '0px 0px -30px 0px' }
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
@@ -270,7 +291,7 @@ export default function HomePage() {
       if (!res.ok || !data?.token) {
         setBookError(
           data?.error ||
-            'Booking requires the Cloudflare D1 database ID in wrangler.toml (DB binding) and schema executed.'
+            'Booking requires your real D1 Database ID inside wrangler.toml and the SQL schema executed.'
         );
         return;
       }
@@ -282,59 +303,63 @@ export default function HomePage() {
       setPassword('');
       setCreateAccount(false);
     } catch {
-      setBookError('Could not connect to the live queue server. Please check D1 binding and retry.');
+      setBookError('Could not connect to the live queue server. Check D1 binding and retry.');
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] text-[#17191A]">
-      {/* Page Container */}
+    <div className="min-h-screen bg-[#ECEEF0] text-[#0F1012]">
       <div className="mx-auto max-w-[1380px] space-y-6 px-3 py-3 sm:px-5 sm:py-5 lg:space-y-8">
-        {/* 1. HERO SECTION — Matches Screenshot (Sky Blue / Mint + Giant Tooth Implant + Lime Circular CTA) */}
+        {/* 1. BLACK & WHITE LUXURY HERO */}
         <section
           id="top"
-          className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#78A9DE] via-[#92BEEB] to-[#D8F0E3] shadow-sm sm:rounded-[36px]"
+          className="relative overflow-hidden rounded-[28px] bg-[#0F1012] text-white shadow-xl sm:rounded-[36px]"
         >
-          {/* Seamless Background Artwork */}
           <div className="pointer-events-none absolute inset-0">
             <img
               src="/images/hero-tooth.jpg"
-              alt="Miniature dental specialists polishing a gleaming ceramic dental implant"
-              className="h-full w-full object-cover object-right md:object-center"
+              alt="Monochrome ceramic dental implant restored by specialists"
+              className="h-full w-full object-cover object-right opacity-95 md:object-center"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#73A4DA]/92 via-[#86B3E2]/45 to-transparent lg:from-[#73A4DA]/75 lg:via-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0F1012] via-[#0F1012]/72 to-transparent lg:from-[#0F1012]/90 lg:via-[#0F1012]/35" />
           </div>
 
-          {/* Floating Header Inside Hero */}
+          {/* Floating Navbar */}
           <header className="relative z-20 flex items-center justify-between px-6 pt-6 sm:px-10 sm:pt-8">
             <a href="#top" className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#17191A] text-xs font-extrabold tracking-tight text-white">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-xs font-extrabold tracking-tight text-[#0F1012]">
                 DW
               </span>
-              <span className="text-base font-extrabold tracking-tight text-[#17191A] sm:text-lg">
+              <span className="text-base font-extrabold tracking-tight text-white sm:text-lg">
                 DWA Lahore
               </span>
             </a>
 
-            <nav className="hidden items-center gap-1 rounded-full bg-white/80 px-2 py-1.5 text-sm font-medium text-[#17191A] shadow-sm backdrop-blur-md lg:flex">
-              <a href="#services" className="rounded-full px-4 py-1.5 transition hover:bg-black/5">
-                Services
+            <nav className="hidden items-center gap-1 rounded-full border border-white/15 bg-black/50 px-2 py-1.5 text-sm font-medium text-white/90 backdrop-blur-md lg:flex">
+              <a href="#treatments" className="rounded-full px-4 py-1.5 transition hover:bg-white/10">
+                Treatments
               </a>
-              <a href="#why-us" className="rounded-full px-4 py-1.5 transition hover:bg-black/5">
-                Why Us
-              </a>
-              <a href="#team" className="rounded-full px-4 py-1.5 transition hover:bg-black/5">
+              <a href="#doctors" className="rounded-full px-4 py-1.5 transition hover:bg-white/10">
                 Doctors
               </a>
-              <a href="#reviews" className="rounded-full px-4 py-1.5 transition hover:bg-black/5">
+              <a href="#process" className="rounded-full px-4 py-1.5 transition hover:bg-white/10">
+                Process
+              </a>
+              <a href="#reviews" className="rounded-full px-4 py-1.5 transition hover:bg-white/10">
                 Reviews
               </a>
-              <Link href="/track" className="rounded-full px-4 py-1.5 transition hover:bg-black/5">
-                Track Token
+              <a href="#branches" className="rounded-full px-4 py-1.5 transition hover:bg-white/10">
+                Branches
+              </a>
+              <Link href="/track" className="rounded-full px-4 py-1.5 transition hover:bg-white/10">
+                Track
               </Link>
-              <Link href="/my-bookings" className="rounded-full px-4 py-1.5 transition hover:bg-black/5">
+              <Link
+                href="/my-bookings"
+                className="rounded-full px-4 py-1.5 transition hover:bg-white/10"
+              >
                 Account
               </Link>
             </nav>
@@ -342,14 +367,14 @@ export default function HomePage() {
             <div className="flex items-center gap-2.5">
               <button
                 onClick={() => jumpToBook()}
-                className="hidden items-center gap-2 rounded-full bg-[#17191A] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2a2e30] sm:inline-flex"
+                className="hidden items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-bold text-[#0F1012] transition hover:bg-neutral-200 sm:inline-flex"
               >
                 Book Token
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </button>
               <button
                 onClick={() => setMobileMenu((v) => !v)}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#17191A] lg:hidden"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white lg:hidden"
                 aria-label="Toggle menu"
               >
                 {mobileMenu ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -358,37 +383,40 @@ export default function HomePage() {
           </header>
 
           {mobileMenu && (
-            <div className="relative z-30 mx-6 mt-3 rounded-2xl bg-white p-4 shadow-xl lg:hidden">
-              <div className="flex flex-col gap-3 text-sm font-semibold text-[#17191A]">
-                <a href="#services" onClick={() => setMobileMenu(false)}>
-                  Services
+            <div className="relative z-30 mx-6 mt-3 rounded-2xl border border-white/15 bg-[#181A1C] p-4 text-white shadow-2xl lg:hidden">
+              <div className="flex flex-col gap-3 text-sm font-semibold">
+                <a href="#treatments" onClick={() => setMobileMenu(false)}>
+                  Treatments
                 </a>
-                <a href="#why-us" onClick={() => setMobileMenu(false)}>
-                  Why Us
-                </a>
-                <a href="#team" onClick={() => setMobileMenu(false)}>
+                <a href="#doctors" onClick={() => setMobileMenu(false)}>
                   Doctors
+                </a>
+                <a href="#process" onClick={() => setMobileMenu(false)}>
+                  Process
                 </a>
                 <a href="#reviews" onClick={() => setMobileMenu(false)}>
                   Reviews
                 </a>
+                <a href="#branches" onClick={() => setMobileMenu(false)}>
+                  Branches
+                </a>
                 <div className="grid grid-cols-2 gap-2 pt-2">
                   <Link
                     href="/track"
-                    className="rounded-full border border-black/15 py-2 text-center text-xs"
+                    className="rounded-full border border-white/20 py-2 text-center text-xs"
                   >
                     Track Token
                   </Link>
                   <Link
                     href="/my-bookings"
-                    className="rounded-full border border-black/15 py-2 text-center text-xs"
+                    className="rounded-full border border-white/20 py-2 text-center text-xs"
                   >
                     Account
                   </Link>
                 </div>
                 <button
                   onClick={() => jumpToBook()}
-                  className="rounded-full bg-[#17191A] py-2.5 text-xs text-white"
+                  className="rounded-full bg-white py-2.5 text-xs font-bold text-[#0F1012]"
                 >
                   Book Live Token
                 </button>
@@ -397,16 +425,16 @@ export default function HomePage() {
           )}
 
           {/* Hero Content */}
-          <div className="relative z-10 grid min-h-[540px] items-center gap-10 px-6 pb-14 pt-12 sm:min-h-[620px] sm:px-10 lg:grid-cols-12 lg:pb-16 lg:pt-14">
+          <div className="relative z-10 grid min-h-[560px] items-center gap-10 px-6 pb-16 pt-12 sm:min-h-[640px] sm:px-10 lg:grid-cols-12 lg:pb-20 lg:pt-14">
             <div className="animate-hero-rise lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full bg-white/85 px-3.5 py-1.5 text-xs font-semibold text-[#17191A] shadow-sm">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
+                <span className="h-2 w-2 rounded-full bg-white" />
                 {queue?.now_serving
                   ? `Now Serving ${queue.now_serving} · ${queue.waiting_count} waiting`
                   : 'Live Online Tokens · DHA Phase 5 & Model Town'}
               </div>
 
-              <h1 className="mt-6 text-5xl font-extrabold leading-[1.03] tracking-tight text-white drop-shadow-[0_2px_16px_rgba(20,55,95,0.22)] sm:text-6xl lg:text-[68px]">
+              <h1 className="mt-6 text-5xl font-extrabold leading-[1.03] tracking-tight text-white sm:text-6xl lg:text-[68px]">
                 Restore
                 <br />
                 Your True
@@ -417,350 +445,226 @@ export default function HomePage() {
                     <img
                       src="/images/dr-saad.jpg"
                       alt="Dr. Saad Naveed"
-                      className="h-11 w-11 rounded-full border-2 border-white object-cover object-top sm:h-12 sm:w-12"
+                      className="h-11 w-11 rounded-full border-2 border-[#0F1012] object-cover object-top grayscale sm:h-12 sm:w-12"
                     />
                     <img
                       src="/images/dr-ramsha.jpg"
                       alt="Dr. Ramsha"
-                      className="h-11 w-11 rounded-full border-2 border-white object-cover object-top sm:h-12 sm:w-12"
+                      className="h-11 w-11 rounded-full border-2 border-[#0F1012] object-cover object-top grayscale sm:h-12 sm:w-12"
                     />
-                    <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-white bg-white text-xs font-bold text-[#17191A] sm:h-12 sm:w-12">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#0F1012] bg-white text-xs font-extrabold text-[#0F1012] sm:h-12 sm:w-12">
                       +226
                     </span>
                   </span>
                 </span>
               </h1>
 
-              <p className="mt-6 max-w-md text-base leading-relaxed text-white/95 drop-shadow-[0_1px_8px_rgba(20,55,95,0.18)] sm:text-[17px]">
-                Using advanced technology and painless care, Dental Works &amp; Aesthetics delivers
-                healthy, confident smiles with live online token booking.
+              <p className="mt-6 max-w-md text-base leading-relaxed text-neutral-300 sm:text-[17px]">
+                Dental Works &amp; Aesthetics Lahore. Painless implants, veneers, aligners, and root
+                canals backed by a real-time daily online token system.
               </p>
 
-              {/* Bottom-left 98% Loyal Patients Card matching screenshot */}
-              <div className="mt-10 flex flex-wrap items-end gap-4">
-                <div className="flex items-center gap-4 rounded-[24px] bg-white p-3.5 pr-5 shadow-lg">
-                  <img
-                    src="/images/smile-1.jpg"
-                    alt="Happy dental patient"
-                    className="h-16 w-16 rounded-[16px] object-cover"
-                  />
-                  <div>
-                    <div className="tabular-nums text-3xl font-extrabold leading-none text-[#17191A]">
-                      98%
-                    </div>
-                    <div className="mt-1 text-xs font-medium text-[#5A6266]">
-                      loyal dental
-                      <br />
-                      patients
-                    </div>
-                  </div>
-                </div>
-
+              <div className="mt-9 flex flex-wrap items-center gap-3.5">
+                <button
+                  onClick={() => jumpToBook()}
+                  className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3.5 text-sm font-bold text-[#0F1012] transition hover:bg-neutral-200"
+                >
+                  Book Live Token
+                  <ArrowUpRight className="h-4 w-4" />
+                </button>
                 <Link
                   href="/track"
-                  className="inline-flex items-center gap-2 rounded-full bg-white/90 px-5 py-3 text-xs font-bold text-[#17191A] shadow-sm transition hover:bg-white"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/30 px-6 py-3.5 text-sm font-semibold text-white transition hover:border-white hover:bg-white/10"
                 >
                   Track Your Token
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-4 w-4" />
                 </Link>
+              </div>
+
+              {/* 98% Loyal Patients Monochrome Card */}
+              <div className="mt-10 inline-flex items-center gap-4 rounded-[22px] border border-white/15 bg-white/10 p-3 pr-5 backdrop-blur-md">
+                <img
+                  src="/images/smile-1.jpg"
+                  alt="Smiling patient"
+                  className="h-14 w-14 rounded-[14px] object-cover grayscale"
+                />
+                <div>
+                  <div className="tabular-nums text-2xl font-extrabold leading-none text-white">
+                    98%
+                  </div>
+                  <div className="mt-1 text-xs text-neutral-300">loyal Lahore patients</div>
+                </div>
               </div>
             </div>
 
-            {/* Right open space lets the custom giant tooth artwork shine clearly */}
             <div className="hidden lg:col-span-6 lg:block" />
           </div>
 
-          {/* Circular Lime-Yellow Rotating Consultation Badge (exact match to screenshot) */}
+          {/* Rotating Monochrome Circular Consultation Badge */}
           <button
             onClick={() => jumpToBook()}
             aria-label="Book your consultation"
-            className="group absolute bottom-6 right-6 z-20 flex h-24 w-24 items-center justify-center rounded-full bg-[#E3F574] text-[#17191A] shadow-xl transition hover:scale-105 sm:bottom-8 sm:left-1/2 sm:right-auto sm:h-28 sm:w-28 sm:-translate-x-1/2"
+            className="group absolute bottom-6 right-6 z-20 flex h-24 w-24 items-center justify-center rounded-full bg-white text-[#0F1012] shadow-2xl transition hover:scale-105 sm:bottom-8 sm:left-1/2 sm:right-auto sm:h-28 sm:w-28 sm:-translate-x-1/2"
           >
             <svg viewBox="0 0 120 120" className="animate-spin-slow absolute inset-0 h-full w-full p-1.5">
               <defs>
                 <path
-                  id="bookCirclePath"
+                  id="bookCircleBw"
                   d="M 60,60 m -42,0 a 42,42 0 1,1 84,0 a 42,42 0 1,1 -84,0"
                 />
               </defs>
-              <text fill="#17191A" fontSize="10.2" fontWeight="700" letterSpacing="1.6">
-                <textPath href="#bookCirclePath">
-                  • BOOK YOUR CONSULTATION • BOOK NOW
-                </textPath>
+              <text fill="#0F1012" fontSize="10.2" fontWeight="700" letterSpacing="1.6">
+                <textPath href="#bookCircleBw">• BOOK YOUR CONSULTATION • BOOK NOW</textPath>
               </text>
             </svg>
             <ArrowUpRight className="h-7 w-7 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
           </button>
         </section>
 
-        {/* 2. CRAFTING HEALTHY SMILES — Video Section 2 (White Rounded Card) */}
-        <section className="reveal rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14">
-          <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="lg:col-span-5">
-              <div className="flex items-center -space-x-2.5">
-                <img
-                  src="/images/dr-saad.jpg"
-                  alt="Dr. Saad Naveed"
-                  className="h-12 w-12 rounded-full border-2 border-white object-cover object-top"
-                />
-                <img
-                  src="/images/dr-ramsha.jpg"
-                  alt="Dr. Ramsha"
-                  className="h-12 w-12 rounded-full border-2 border-white object-cover object-top"
-                />
-                <span className="pl-5 text-xs font-semibold text-[#5A6266]">
-                  226+ Verified Lahore Reviews
-                </span>
-              </div>
-
-              <h2 className="mt-7 text-3xl font-bold leading-[1.12] tracking-tight text-[#17191A] sm:text-5xl">
-                Crafting
-                <br />
-                Healthy Smiles
-                <br />
-                One Token at
-                <br />a Time
-              </h2>
-
-              <p className="mt-6 text-sm leading-relaxed text-[#5A6266] sm:text-[15px]">
-                At Dental Works &amp; Aesthetics, your time and comfort come first. Our team of
-                specialists combines painless clinical care across DHA Phase 5 and Model Town with
-                a real-time online token system that eliminates waiting-room guesswork.
-              </p>
-
-              <div className="mt-8 flex flex-wrap gap-3">
-                <button
-                  onClick={() => jumpToBook()}
-                  className="rounded-full bg-[#17191A] px-6 py-3 text-xs font-semibold text-white transition hover:bg-[#2c3032]"
-                >
-                  Book Live Token
-                </button>
-                <Link
-                  href="/track"
-                  className="rounded-full border border-[#17191A]/20 px-6 py-3 text-xs font-semibold text-[#17191A] transition hover:border-[#17191A]"
-                >
-                  Track Token Status
-                </Link>
-              </div>
+        {/* 2. LIVE QUEUE DESK & CLINIC NUMBERS (Rounded Card Strip) */}
+        <section className="reveal grid gap-5 lg:grid-cols-12">
+          <div className="flex flex-col justify-between rounded-[28px] bg-[#0F1012] p-8 text-white shadow-sm lg:col-span-5 sm:rounded-[32px]">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-neutral-300">
+                <Clock className="h-3.5 w-3.5" />
+                Live Queue Desk
+              </span>
+              <span className="text-xs font-semibold text-neutral-400">PKT Daily Reset</span>
             </div>
-
-            <div className="lg:col-span-7">
-              <div className="overflow-hidden rounded-[24px] bg-[#EEF1F4] sm:rounded-[30px]">
-                <img
-                  src="/images/hero-clinic.jpg"
-                  alt="Dental Works and Aesthetics Lahore treatment suite"
-                  className="h-[340px] w-full object-cover transition duration-700 hover:scale-[1.03] sm:h-[460px]"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 3. ELEVATING ORAL HEALTH — Video Section 3 (Matte Dark Card + 3 Pastel Cards) */}
-        <section
-          id="services"
-          className="reveal dark-surface rounded-[28px] p-7 text-white shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
-        >
-          <div className="flex flex-wrap items-end justify-between gap-6">
-            <h2 className="max-w-xl text-3xl font-bold leading-[1.1] tracking-tight sm:text-5xl">
-              Elevating Oral Health with Personalized Services
-            </h2>
-            <div className="max-w-xs space-y-4">
-              <p className="text-xs leading-relaxed text-white/70 sm:text-sm">
-                From routine cleanings to full implant restoration, choose a treatment below to
-                reserve your live DL token immediately.
-              </p>
-              <button
-                onClick={() => jumpToBook()}
-                className="inline-flex items-center gap-2 rounded-full border border-white/30 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-white hover:text-[#17191A]"
-              >
-                All Services
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-12 grid gap-5 md:grid-cols-3">
-            {PASTEL_CARDS.map((card, idx) => {
-              const svc = services[card.serviceIdx] || services[0];
-              return (
-                <div
-                  key={card.title}
-                  onClick={() => jumpToBook({ serviceId: svc?.id })}
-                  className={`reveal reveal-delay-${idx + 1} group flex min-h-[340px] cursor-pointer flex-col justify-between rounded-[28px] p-7 text-[#17191A] transition duration-300 hover:-translate-y-1.5 hover:shadow-2xl ${card.bg}`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-4">
-                      <h3 className="text-2xl font-bold leading-tight sm:text-[26px]">
-                        {card.title}
-                      </h3>
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#17191A] text-white transition group-hover:scale-110">
-                        <ArrowUpRight className="h-5 w-5" />
-                      </span>
-                    </div>
-                    <p className="mt-4 text-sm leading-relaxed text-[#17191A]/75">{card.desc}</p>
-                  </div>
-
-                  <div className="mt-8 border-t border-black/10 pt-5">
-                    <ul className="space-y-2 text-sm font-medium text-[#17191A]/90">
-                      {card.bullets.map((b) => (
-                        <li key={b} className="flex items-center gap-2">
-                          <span className="h-1.5 w-1.5 rounded-full bg-[#17191A]" />
-                          {b}
-                        </li>
-                      ))}
-                    </ul>
-                    {svc && (
-                      <div className="tabular-nums mt-5 text-xs font-bold text-[#17191A]/70">
-                        Starting from {formatPkr(svc.price_pkr)} · {svc.duration_min} mins
-                      </div>
-                    )}
-                  </div>
+            <div className="mt-8 grid grid-cols-3 gap-4 border-t border-white/15 pt-6">
+              <div>
+                <div className="text-[11px] text-neutral-400">Now Serving</div>
+                <div className="tabular-nums mt-1 text-xl font-extrabold text-white">
+                  {queue?.now_serving || 'DL Live'}
                 </div>
-              );
-            })}
+              </div>
+              <div>
+                <div className="text-[11px] text-neutral-400">Waiting</div>
+                <div className="tabular-nums mt-1 text-xl font-extrabold text-white">
+                  {queue?.waiting_count ?? 0}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-neutral-400">Avg Wait</div>
+                <div className="tabular-nums mt-1 text-xl font-extrabold text-white">
+                  {queue?.avg_wait_min ?? 15}m
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-3 lg:col-span-7">
+            <div className="reveal reveal-delay-1 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
+              <div className="tabular-nums text-4xl font-extrabold text-[#0F1012]">226+</div>
+              <div className="mt-4 text-sm font-bold text-[#0F1012]">Google Reviews</div>
+              <div className="mt-1 text-xs text-[#646B70]">4.9 DHA · 4.8 Model Town</div>
+            </div>
+            <div className="reveal reveal-delay-2 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
+              <div className="tabular-nums text-4xl font-extrabold text-[#0F1012]">15+</div>
+              <div className="mt-4 text-sm font-bold text-[#0F1012]">Years Experience</div>
+              <div className="mt-1 text-xs text-[#646B70]">Implant &amp; Restorative Lead</div>
+            </div>
+            <div className="reveal reveal-delay-3 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
+              <div className="tabular-nums text-4xl font-extrabold text-[#0F1012]">2</div>
+              <div className="mt-4 text-sm font-bold text-[#0F1012]">Lahore Branches</div>
+              <div className="mt-1 text-xs text-[#646B70]">Same-Day Token Sync</div>
+            </div>
           </div>
         </section>
 
-        {/* 4. MODERN DENTISTRY WITH A PERSONAL TOUCH — Video Section 4 (Asymmetric Bento Grid) */}
+        {/* 3. DWA LAHORE TREATMENTS (Rounded Monochrome Cards) */}
         <section
-          id="why-us"
+          id="treatments"
           className="reveal rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
         >
-          <div className="mb-10 grid items-end gap-6 lg:grid-cols-12">
-            <h2 className="text-3xl font-bold leading-[1.12] tracking-tight text-[#17191A] sm:text-5xl lg:col-span-6">
-              Modern Dentistry
-              <br />
-              With a Personal
-              <br />
-              Touch
-            </h2>
-            <p className="text-sm leading-relaxed text-[#5A6266] sm:text-[15px] lg:col-span-5 lg:col-start-8">
-              We blend modern diagnostics, gentle clinical hands, and a live online queue synced
-              directly with reception so every visit runs smoothly on time.
-            </p>
+          <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-[#6A7276]">
+                Signature Treatments
+              </div>
+              <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-[#0F1012] sm:text-5xl">
+                Our Dental Services
+              </h2>
+            </div>
+            <button
+              onClick={() => jumpToBook()}
+              className="inline-flex items-center gap-2 rounded-full bg-[#0F1012] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-neutral-800"
+            >
+              Book Consultation
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
           </div>
 
-          <div className="grid gap-5 lg:grid-cols-12">
-            {/* Row 1 Left: Dark Live Token Card */}
-            <div className="dark-surface flex min-h-[270px] flex-col justify-between rounded-[26px] p-7 text-white lg:col-span-4">
-              <div>
-                <div className="text-xs font-semibold text-[#E3F574]">Live Queue Desk</div>
-                <h3 className="mt-2 text-2xl font-bold">
-                  Real-time token
-                  <br />
-                  system
-                </h3>
-              </div>
-              <div className="mt-6 space-y-4">
-                <p className="text-xs leading-relaxed text-white/70">
-                  Online bookings and walk-ins share one daily sequence (DL DD-MM-001) with live
-                  status updates.
-                </p>
-                <div className="grid grid-cols-3 gap-2 border-t border-white/15 pt-4">
-                  <div>
-                    <div className="text-[10px] text-white/55">Now</div>
-                    <div className="tabular-nums text-sm font-bold text-[#E3F574]">
-                      {queue?.now_serving || 'DL Live'}
-                    </div>
+          <div className="grid gap-6 md:grid-cols-2">
+            {services.map((svc, idx) => (
+              <div
+                key={svc.id}
+                onClick={() => jumpToBook({ serviceId: svc.id })}
+                className={`reveal reveal-delay-${(idx % 3) + 1} group cursor-pointer overflow-hidden rounded-[26px] border border-black/10 bg-[#F7F8F9] transition duration-300 hover:-translate-y-1.5 hover:bg-[#0F1012] hover:text-white hover:shadow-2xl`}
+              >
+                <div className="grid sm:grid-cols-12">
+                  <div className="overflow-hidden sm:col-span-5">
+                    <img
+                      src={svc.image_url}
+                      alt={svc.name}
+                      className="h-56 w-full object-cover transition duration-500 group-hover:scale-105 sm:h-full"
+                    />
                   </div>
-                  <div>
-                    <div className="text-[10px] text-white/55">Waiting</div>
-                    <div className="tabular-nums text-sm font-bold">
-                      {queue?.waiting_count ?? 0}
+                  <div className="flex flex-col justify-between p-6 sm:col-span-7">
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="rounded-full bg-black/8 px-3 py-1 text-[11px] font-bold group-hover:bg-white/15">
+                          {svc.category}
+                        </span>
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0F1012] text-white transition group-hover:bg-white group-hover:text-[#0F1012]">
+                          <ArrowUpRight className="h-4 w-4" />
+                        </span>
+                      </div>
+                      <h3 className="mt-4 text-xl font-extrabold leading-snug">{svc.name}</h3>
+                      <p className="mt-2 text-xs leading-relaxed text-[#5A6266] group-hover:text-neutral-300 sm:text-sm">
+                        {svc.description}
+                      </p>
                     </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] text-white/55">Avg</div>
-                    <div className="tabular-nums text-sm font-bold">
-                      {queue?.avg_wait_min ?? 15}m
+                    <div className="mt-5 flex items-center justify-between border-t border-black/10 pt-4 text-xs font-bold group-hover:border-white/15">
+                      <span className="tabular-nums">{formatPkr(svc.price_pkr)}</span>
+                      <span className="text-[#646B70] group-hover:text-neutral-300">
+                        {svc.duration_min} mins
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
-
-            {/* Row 1 Right: Wide Treatment Photo */}
-            <div className="overflow-hidden rounded-[26px] bg-[#EEF1F4] lg:col-span-8">
-              <img
-                src="/images/step-care.jpg"
-                alt="Painless dental care inside DWA Lahore"
-                className="h-[270px] w-full object-cover transition duration-700 hover:scale-[1.03] lg:h-full"
-              />
-            </div>
-
-            {/* Row 2 Left: Qualified Staff White Card */}
-            <div className="flex min-h-[260px] flex-col justify-between rounded-[26px] border border-black/8 bg-[#F8F9FA] p-7 lg:col-span-4">
-              <h3 className="text-2xl font-bold leading-tight text-[#17191A]">
-                Qualified
-                <br />
-                staff
-              </h3>
-              <p className="mt-6 text-sm leading-relaxed text-[#5A6266]">
-                15+ years of implantology and orthodontic experience led by Dr. Saad Naveed and
-                Dr. Ramsha.
-              </p>
-            </div>
-
-            {/* Row 2 Middle: Specialist Portrait */}
-            <div className="overflow-hidden rounded-[26px] bg-[#EEF1F4] lg:col-span-3">
-              <img
-                src="/images/dr-saad.jpg"
-                alt="Dr. Saad Naveed"
-                className="h-[260px] w-full object-cover object-top transition duration-700 hover:scale-[1.04] lg:h-full"
-              />
-            </div>
-
-            {/* Row 2 Right: Soft Lavender Comfort & Branches Card */}
-            <div className="flex min-h-[260px] flex-col justify-between rounded-[26px] bg-[#C7CEFA] p-7 text-[#17191A] lg:col-span-5">
-              <h3 className="text-2xl font-bold leading-tight">
-                Comfortable
-                <br />
-                and calm
-              </h3>
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-2xl bg-white/75 p-4">
-                  <div className="text-xs font-bold">DHA Phase 5</div>
-                  <div className="mt-1 text-[11px] text-[#4B5357]">Mon–Sat · 11 AM – 7 PM</div>
-                  <div className="mt-1 text-xs font-extrabold">4.9 / 5 (126)</div>
-                </div>
-                <div className="rounded-2xl bg-white/75 p-4">
-                  <div className="text-xs font-bold">Model Town</div>
-                  <div className="mt-1 text-[11px] text-[#4B5357]">Mon–Sat · 4 PM – 9 PM</div>
-                  <div className="mt-1 text-xs font-extrabold">4.8 / 5 (100)</div>
-                </div>
-              </div>
-            </div>
+            ))}
           </div>
         </section>
 
-        {/* 5. SPECIALISTS SECTION */}
-        <section id="team" className="reveal grid gap-6 md:grid-cols-2">
-          {doctors.map((doc) => (
+        {/* 4. SPECIALISTS (Our Real Doctors) */}
+        <section id="doctors" className="reveal grid gap-6 md:grid-cols-2">
+          {doctors.map((doc, idx) => (
             <div
               key={doc.id}
-              className="group flex flex-col overflow-hidden rounded-[28px] bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg sm:flex-row"
+              className={`reveal reveal-delay-${idx + 1} group flex flex-col overflow-hidden rounded-[28px] bg-[#0F1012] text-white shadow-sm transition duration-300 hover:-translate-y-1.5 hover:shadow-2xl sm:flex-row sm:rounded-[34px]`}
             >
-              <div className="overflow-hidden sm:w-52 sm:shrink-0">
+              <div className="overflow-hidden sm:w-56 sm:shrink-0">
                 <img
                   src={doc.image_url}
                   alt={doc.name}
                   className="h-72 w-full object-cover object-top transition duration-500 group-hover:scale-105 sm:h-full"
                 />
               </div>
-              <div className="flex flex-1 flex-col justify-between p-7">
+              <div className="flex flex-1 flex-col justify-between p-7 sm:p-8">
                 <div>
-                  <span className="inline-block rounded-full bg-[#E2F4EA] px-3 py-1 text-[11px] font-bold text-[#17191A]">
+                  <span className="inline-block rounded-full border border-white/20 px-3 py-1 text-[11px] font-bold text-neutral-300">
                     {doc.branch === 'Both' ? 'DHA Phase 5 & Model Town' : doc.branch}
                   </span>
-                  <h3 className="mt-3 text-2xl font-bold text-[#17191A]">{doc.name}</h3>
-                  <div className="mt-0.5 text-sm font-semibold text-[#4B5357]">{doc.role_title}</div>
-                  <div className="mt-0.5 text-xs text-[#70787C]">{doc.qualifications}</div>
-                  <p className="mt-3 text-sm leading-relaxed text-[#5A6266]">{doc.bio}</p>
+                  <h3 className="mt-4 text-2xl font-extrabold">{doc.name}</h3>
+                  <div className="mt-1 text-sm font-semibold text-neutral-300">{doc.role_title}</div>
+                  <div className="mt-0.5 text-xs text-neutral-400">{doc.qualifications}</div>
+                  <p className="mt-4 text-sm leading-relaxed text-neutral-300">{doc.bio}</p>
                 </div>
                 <button
                   onClick={() => jumpToBook({ doctorId: doc.id })}
-                  className="mt-5 inline-flex w-fit items-center gap-2 rounded-full bg-[#17191A] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#2c3032]"
+                  className="mt-6 inline-flex w-fit items-center gap-2 rounded-full bg-white px-5 py-2.5 text-xs font-bold text-[#0F1012] transition hover:bg-neutral-200"
                 >
                   Book with {doc.name.split(' ').slice(0, 2).join(' ')}
                   <ArrowUpRight className="h-3.5 w-3.5" />
@@ -770,136 +674,234 @@ export default function HomePage() {
           ))}
         </section>
 
-        {/* 6. PATIENTS GAVE LOTS OF LOVE — Video Section 5 (Dark Card + White Testimonial Cards) */}
+        {/* 5. HOW ONLINE TOKEN WORKS (3 Steps) */}
         <section
-          id="reviews"
-          className="reveal dark-surface rounded-[28px] p-7 text-white shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
+          id="process"
+          className="reveal rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
         >
-          <div className="mb-8 flex items-center justify-between text-xs font-semibold text-white/60">
-            <span>Happy Smiles</span>
-            <span>Lahore · 2026</span>
+          <div className="mb-10 max-w-2xl">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#6A7276]">
+              Simple Clinic Workflow
+            </div>
+            <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-[#0F1012] sm:text-5xl">
+              How Your Live Token Works
+            </h2>
           </div>
 
-          <div className="grid gap-8 lg:grid-cols-12">
-            <div className="flex flex-col justify-between lg:col-span-7">
-              <h2 className="text-3xl font-bold leading-[1.1] tracking-tight sm:text-5xl">
-                Patients Gave
-                <br />
-                Lots of Love
-              </h2>
-
-              <div className="mt-10 grid gap-4 sm:grid-cols-2">
-                {REVIEWS.slice(0, 2).map((rev) => (
-                  <div key={rev.name} className="rounded-[24px] bg-white p-6 text-[#17191A]">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={rev.avatar}
-                        alt={rev.name}
-                        className="h-11 w-11 rounded-full object-cover"
-                      />
-                      <div>
-                        <div className="text-sm font-bold">{rev.name}</div>
-                        <div className="text-[11px] text-[#6A7276]">{rev.role}</div>
-                      </div>
-                    </div>
-                    <div className="mt-4 flex gap-0.5 text-[#E5A93B]">
-                      {[0, 1, 2, 3, 4].map((i) => (
-                        <Star key={i} className="h-3.5 w-3.5 fill-current" />
-                      ))}
-                    </div>
-                    <p className="mt-3 text-xs leading-relaxed text-[#4B5357] sm:text-sm">
-                      {rev.quote}
-                    </p>
+          <div className="grid gap-6 md:grid-cols-3">
+            {STEPS.map((st, idx) => (
+              <div
+                key={st.num}
+                className={`reveal reveal-delay-${idx + 1} group overflow-hidden rounded-[26px] border border-black/10 bg-[#F7F8F9] transition duration-300 hover:-translate-y-1.5 hover:shadow-lg`}
+              >
+                <div className="overflow-hidden">
+                  <img
+                    src={st.image}
+                    alt={st.title}
+                    className="h-56 w-full object-cover transition duration-500 group-hover:scale-105"
+                  />
+                </div>
+                <div className="p-6">
+                  <div className="tabular-nums inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#0F1012] text-xs font-extrabold text-white">
+                    {st.num}
                   </div>
-                ))}
-              </div>
-
-              {/* Third Horizontal Review Card */}
-              <div className="mt-4 flex flex-col gap-4 rounded-[24px] bg-[#E2F4EA] p-6 text-[#17191A] sm:flex-row sm:items-center">
-                <img
-                  src={REVIEWS[2].avatar}
-                  alt={REVIEWS[2].name}
-                  className="h-20 w-24 shrink-0 rounded-2xl object-cover"
-                />
-                <div>
-                  <div className="text-sm font-bold">
-                    {REVIEWS[2].name}{' '}
-                    <span className="ml-1 text-xs font-medium text-[#4B5357]">
-                      · {REVIEWS[2].role}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#2C3336] sm:text-sm">
-                    {REVIEWS[2].quote}
-                  </p>
+                  <h3 className="mt-4 text-xl font-extrabold text-[#0F1012]">{st.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-[#5A6266]">{st.desc}</p>
                 </div>
               </div>
-            </div>
+            ))}
+          </div>
+        </section>
 
-            {/* Right Tall Smile Photo */}
-            <div className="overflow-hidden rounded-[28px] lg:col-span-5">
-              <img
-                src="/images/veneers.jpg"
-                alt="Porcelain veneers and smile aesthetics"
-                className="h-[360px] w-full object-cover transition duration-700 hover:scale-[1.03] lg:h-full"
-              />
+        {/* 6. SMILE TRANSFORMATIONS & VERIFIED PATIENT REVIEWS */}
+        <section
+          id="reviews"
+          className="reveal rounded-[28px] bg-[#0F1012] p-7 text-white shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
+        >
+          <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wider text-neutral-400">
+                Real Patient Outcomes
+              </div>
+              <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-5xl">
+                Smiles &amp; Verified Reviews
+              </h2>
+            </div>
+            <span className="rounded-full border border-white/20 px-4 py-1.5 text-xs font-semibold text-neutral-300">
+              226+ Verified Google Reviews
+            </span>
+          </div>
+
+          <div className="grid gap-5 md:grid-cols-3">
+            {SMILES.map((s) => (
+              <div
+                key={s.label}
+                className="group overflow-hidden rounded-[24px] border border-white/10 bg-[#17191C] transition hover:-translate-y-1"
+              >
+                <div className="overflow-hidden">
+                  <img
+                    src={s.image}
+                    alt={s.label}
+                    className="h-64 w-full object-cover transition duration-500 group-hover:scale-105"
+                  />
+                </div>
+                <div className="p-5">
+                  <div className="text-[11px] font-bold text-neutral-400">{s.meta}</div>
+                  <div className="mt-1 text-lg font-extrabold">{s.label}</div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">{s.note}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6 grid gap-5 md:grid-cols-3">
+            {REVIEWS.map((rev) => (
+              <div key={rev.name} className="rounded-[24px] bg-white p-6 text-[#0F1012]">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={rev.avatar}
+                    alt={rev.name}
+                    className="h-11 w-11 rounded-full object-cover"
+                  />
+                  <div>
+                    <div className="text-sm font-bold">{rev.name}</div>
+                    <div className="text-[11px] text-[#646B70]">{rev.role}</div>
+                  </div>
+                </div>
+                <div className="mt-3 flex gap-0.5 text-[#0F1012]">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <Star key={i} className="h-3.5 w-3.5 fill-current" />
+                  ))}
+                </div>
+                <p className="mt-3 text-sm leading-relaxed text-[#4B5357]">{rev.quote}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 7. TWO LAHORE BRANCHES */}
+        <section id="branches" className="reveal grid gap-6 md:grid-cols-2">
+          <div className="flex flex-col justify-between rounded-[28px] bg-white p-8 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[34px]">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-2xl font-extrabold text-[#0F1012]">DHA Phase 5</h3>
+                <span className="rounded-full bg-[#0F1012] px-3 py-1 text-xs font-bold text-white">
+                  4.9 / 5 (126)
+                </span>
+              </div>
+              <p className="mt-4 text-sm text-[#5A6266]">
+                148, Sector C, Commercial Area, DHA Phase 5, Lahore 54000
+              </p>
+              <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-[#0F1012]">
+                <Clock className="h-4 w-4" />
+                Mon–Sat: 11:00 AM – 7:00 PM · Sunday Closed
+              </div>
+            </div>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <button
+                onClick={() => jumpToBook({ branch: 'DHA Phase 5' })}
+                className="rounded-full bg-[#0F1012] px-5 py-2.5 text-xs font-bold text-white hover:bg-neutral-800"
+              >
+                Book DHA Token
+              </button>
+              <a
+                href="https://wa.me/923249400054"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-full border border-black/20 px-5 py-2.5 text-xs font-bold text-[#0F1012]"
+              >
+                WhatsApp Clinic
+              </a>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-[28px] bg-white p-8 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[34px]">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-2xl font-extrabold text-[#0F1012]">Model Town</h3>
+                <span className="rounded-full bg-[#0F1012] px-3 py-1 text-xs font-bold text-white">
+                  4.8 / 5 (100)
+                </span>
+              </div>
+              <p className="mt-4 text-sm text-[#5A6266]">
+                Shop No. 14, 15, C Block, Bank Square Market, Model Town, Lahore 54000
+              </p>
+              <div className="mt-3 flex items-center gap-2 text-sm font-semibold text-[#0F1012]">
+                <Clock className="h-4 w-4" />
+                Mon–Sat: 4:00 PM – 9:00 PM · Sunday Closed
+              </div>
+            </div>
+            <div className="mt-7 flex flex-wrap gap-3">
+              <button
+                onClick={() => jumpToBook({ branch: 'Model Town' })}
+                className="rounded-full bg-[#0F1012] px-5 py-2.5 text-xs font-bold text-white hover:bg-neutral-800"
+              >
+                Book Model Town Token
+              </button>
+              <a
+                href="https://wa.me/923249400054"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-full border border-black/20 px-5 py-2.5 text-xs font-bold text-[#0F1012]"
+              >
+                WhatsApp Clinic
+              </a>
             </div>
           </div>
         </section>
 
-        {/* 7. BOOK ONLINE — Video Section 6 (White Card with Tall Photo + Live Inline Token Form) */}
+        {/* 8. BOOK ONLINE — LIVE INLINE TOKEN FORM */}
         <section
           id="book-online"
           className="reveal rounded-[28px] bg-white p-6 shadow-sm sm:rounded-[36px] sm:p-10 lg:p-12"
         >
           <div className="grid items-stretch gap-10 lg:grid-cols-12">
-            {/* Left Clinic Photo */}
-            <div className="overflow-hidden rounded-[24px] bg-[#EEF1F4] lg:col-span-5">
+            <div className="overflow-hidden rounded-[24px] bg-[#ECEEF0] lg:col-span-5">
               <img
-                src="/images/step-book.jpg"
-                alt="Book your appointment at DWA Lahore"
+                src="/images/hero-clinic.jpg"
+                alt="DWA Lahore clinic interior"
                 className="h-[340px] w-full object-cover lg:h-full"
               />
             </div>
 
-            {/* Right Live Token Form */}
             <div className="flex flex-col justify-center lg:col-span-7">
               <div className="flex flex-wrap items-end justify-between gap-4">
-                <h2 className="text-4xl font-extrabold leading-[1.05] tracking-tight text-[#17191A] sm:text-5xl">
-                  Book
+                <h2 className="text-4xl font-extrabold leading-[1.05] tracking-tight text-[#0F1012] sm:text-5xl">
+                  Book Live
                   <br />
-                  Online
+                  Token
                 </h2>
-                <p className="max-w-[220px] text-xs leading-relaxed text-[#6A7276]">
-                  Instant live DL token generation synced directly with reception.
+                <p className="max-w-[230px] text-xs leading-relaxed text-[#646B70]">
+                  Instant DL DD-MM-001 number synced directly with the clinic admin queue.
                 </p>
               </div>
 
               {issuedToken ? (
                 <div className="mt-8 space-y-5">
-                  <div className="dark-surface rounded-[24px] p-8 text-center text-white">
-                    <div className="inline-flex items-center gap-2 rounded-full bg-[#E3F574] px-3 py-1 text-[11px] font-bold text-[#17191A]">
+                  <div className="rounded-[24px] bg-[#0F1012] p-8 text-center text-white">
+                    <div className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0F1012]">
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Live Token Issued
+                      Token Confirmed
                     </div>
                     <div className="tabular-nums mt-4 text-4xl font-extrabold tracking-wider sm:text-5xl">
                       {issuedToken.token_code}
                     </div>
-                    <div className="mt-2 text-xs text-white/70">
+                    <div className="mt-2 text-xs text-neutral-400">
                       {issuedToken.token_date} · {issuedToken.branch}
                     </div>
                   </div>
 
-                  <div className="grid gap-3 rounded-[20px] border border-black/10 bg-[#F8F9FA] p-5 text-sm sm:grid-cols-3">
+                  <div className="grid gap-3 rounded-[20px] border border-black/10 bg-[#F7F8F9] p-5 text-sm sm:grid-cols-3">
                     <div>
-                      <div className="text-[11px] text-[#6A7276]">Patient</div>
+                      <div className="text-[11px] text-[#646B70]">Patient</div>
                       <div className="font-bold">{issuedToken.patient_name}</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-[#6A7276]">Doctor</div>
+                      <div className="text-[11px] text-[#646B70]">Doctor</div>
                       <div className="font-bold">{issuedToken.doctor_name || 'Assigned at desk'}</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-[#6A7276]">Treatment</div>
+                      <div className="text-[11px] text-[#646B70]">Treatment</div>
                       <div className="font-bold">{issuedToken.service_name || 'Consultation'}</div>
                     </div>
                   </div>
@@ -907,7 +909,7 @@ export default function HomePage() {
                   <div className="flex flex-wrap gap-3">
                     <Link
                       href={`/track?q=${encodeURIComponent(issuedToken.token_code)}`}
-                      className="flex-1 rounded-full bg-[#17191A] py-3.5 text-center text-xs font-semibold text-white transition hover:bg-[#2c3032]"
+                      className="flex-1 rounded-full bg-[#0F1012] py-3.5 text-center text-xs font-bold text-white"
                     >
                       Track Live Status
                     </Link>
@@ -917,13 +919,13 @@ export default function HomePage() {
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="flex-1 rounded-full border border-[#17191A]/20 py-3.5 text-center text-xs font-semibold text-[#17191A]"
+                      className="flex-1 rounded-full border border-black/20 py-3.5 text-center text-xs font-bold text-[#0F1012]"
                     >
                       Confirm on WhatsApp
                     </a>
                     <button
                       onClick={() => setIssuedToken(null)}
-                      className="w-full rounded-full py-2 text-xs font-semibold text-[#5A6266] hover:text-[#17191A]"
+                      className="w-full py-2 text-xs font-semibold text-[#5A6266] hover:text-[#0F1012]"
                     >
                       Book Another Token
                     </button>
@@ -931,7 +933,6 @@ export default function HomePage() {
                 </div>
               ) : (
                 <form onSubmit={handleBookSubmit} className="mt-7 space-y-4">
-                  {/* Branch Toggle */}
                   <div className="grid grid-cols-2 gap-2.5">
                     {['DHA Phase 5', 'Model Town'].map((b) => (
                       <button
@@ -940,8 +941,8 @@ export default function HomePage() {
                         onClick={() => setBranch(b)}
                         className={`rounded-full border py-2.5 text-xs font-bold transition ${
                           branch === b
-                            ? 'border-[#17191A] bg-[#17191A] text-white'
-                            : 'border-black/15 bg-[#F8F9FA] text-[#17191A] hover:border-black/40'
+                            ? 'border-[#0F1012] bg-[#0F1012] text-white'
+                            : 'border-black/15 bg-[#F7F8F9] text-[#0F1012] hover:border-black/40'
                         }`}
                       >
                         {b}
@@ -952,14 +953,14 @@ export default function HomePage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-[#4B5357]">
-                        Name *
+                        Full Name *
                       </label>
                       <input
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
                         placeholder="e.g. Ali Raza"
-                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#17191A]"
+                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
                       />
                     </div>
                     <div>
@@ -971,7 +972,7 @@ export default function HomePage() {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="0300 1234567"
-                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#17191A]"
+                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
                       />
                     </div>
                   </div>
@@ -984,7 +985,7 @@ export default function HomePage() {
                       <select
                         value={selectedServiceId}
                         onChange={(e) => setSelectedServiceId(e.target.value)}
-                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#17191A]"
+                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
                       >
                         {services.map((s) => (
                           <option key={s.id} value={String(s.id)}>
@@ -1000,7 +1001,7 @@ export default function HomePage() {
                       <select
                         value={selectedDoctorId}
                         onChange={(e) => setSelectedDoctorId(e.target.value)}
-                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#17191A]"
+                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
                       >
                         {doctors.map((d) => (
                           <option key={d.id} value={String(d.id)}>
@@ -1020,31 +1021,31 @@ export default function HomePage() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#17191A]"
+                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
                     />
                   </div>
 
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-[#4B5357]">
-                      Message / Notes (optional)
+                      Notes (optional)
                     </label>
                     <textarea
                       rows={2}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
                       placeholder="Tooth pain, preferred time, etc."
-                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#17191A]"
+                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-2.5 text-sm outline-none focus:border-[#0F1012]"
                     />
                   </div>
 
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-[#F4F5F7] px-4 py-3 text-xs font-semibold text-[#17191A]">
+                  <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-[#F4F5F7] px-4 py-3 text-xs font-semibold text-[#0F1012]">
                     <input
                       type="checkbox"
                       checked={createAccount}
                       onChange={(e) => setCreateAccount(e.target.checked)}
-                      className="accent-[#17191A]"
+                      className="accent-[#0F1012]"
                     />
-                    Create patient account to view visit history anytime
+                    Create patient account to view visit history
                   </label>
 
                   {createAccount && (
@@ -1055,7 +1056,7 @@ export default function HomePage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Set account password (min 6 characters)"
-                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#17191A]"
+                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
                     />
                   )}
 
@@ -1068,9 +1069,9 @@ export default function HomePage() {
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full rounded-full bg-[#17191A] py-4 text-sm font-bold text-white transition hover:bg-[#2b2f31] disabled:opacity-60"
+                    className="w-full rounded-full bg-[#0F1012] py-4 text-sm font-bold text-white transition hover:bg-neutral-800 disabled:opacity-60"
                   >
-                    {submitting ? 'Generating Live Token...' : 'Book Appointment'}
+                    {submitting ? 'Generating Live Token...' : 'Issue Live Token'}
                   </button>
                 </form>
               )}
@@ -1079,30 +1080,26 @@ export default function HomePage() {
         </section>
 
         {/* Footer */}
-        <footer className="dark-surface rounded-[28px] px-7 py-12 text-white sm:rounded-[36px] sm:px-12">
+        <footer className="rounded-[28px] bg-[#0F1012] px-7 py-12 text-white sm:rounded-[36px] sm:px-12">
           <div className="grid gap-10 md:grid-cols-4">
             <div className="md:col-span-2">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E3F574] text-xs font-extrabold text-[#17191A]">
+                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#0F1012]">
                   DW
                 </span>
                 <span className="text-lg font-extrabold">Dental Works &amp; Aesthetics</span>
               </div>
-              <div className="mt-5 space-y-2 text-xs text-white/70">
+              <div className="mt-5 space-y-2 text-xs text-neutral-400">
                 <div className="flex items-start gap-2">
-                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E3F574]" />
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
                   <span>DHA Phase 5: 148, Sector C, Commercial Area, Lahore</span>
                 </div>
                 <div className="flex items-start gap-2">
-                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E3F574]" />
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
                   <span>Model Town: Shop 14–15, C Block, Bank Square Market, Lahore</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Clock className="h-3.5 w-3.5 shrink-0 text-[#E3F574]" />
-                  <span>DHA: 11 AM–7 PM · Model Town: 4 PM–9 PM (Sun Closed)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Phone className="h-3.5 w-3.5 shrink-0 text-[#E3F574]" />
+                  <Phone className="h-3.5 w-3.5 shrink-0 text-white" />
                   <a href="https://wa.me/923249400054" className="font-semibold text-white">
                     +92 324 9400054
                   </a>
@@ -1111,20 +1108,20 @@ export default function HomePage() {
             </div>
 
             <div>
-              <div className="text-xs font-bold text-white/50">Patients</div>
-              <ul className="mt-3 space-y-2 text-sm text-white/80">
+              <div className="text-xs font-bold text-neutral-500">Patients</div>
+              <ul className="mt-3 space-y-2 text-sm text-neutral-300">
                 <li>
-                  <button onClick={() => jumpToBook()} className="hover:text-[#E3F574]">
+                  <button onClick={() => jumpToBook()} className="hover:text-white">
                     Book Live Token
                   </button>
                 </li>
                 <li>
-                  <Link href="/track" className="hover:text-[#E3F574]">
+                  <Link href="/track" className="hover:text-white">
                     Track Token
                   </Link>
                 </li>
                 <li>
-                  <Link href="/my-bookings" className="hover:text-[#E3F574]">
+                  <Link href="/my-bookings" className="hover:text-white">
                     Patient Account
                   </Link>
                 </li>
@@ -1132,29 +1129,28 @@ export default function HomePage() {
             </div>
 
             <div>
-              <div className="text-xs font-bold text-white/50">Clinic</div>
-              <ul className="mt-3 space-y-2 text-sm text-white/80">
+              <div className="text-xs font-bold text-neutral-500">Clinic Desk</div>
+              <ul className="mt-3 space-y-2 text-sm text-neutral-300">
                 <li>
-                  <a href="#services" className="hover:text-[#E3F574]">
-                    Services
+                  <a href="#treatments" className="hover:text-white">
+                    Treatments
                   </a>
                 </li>
                 <li>
-                  <a href="#team" className="hover:text-[#E3F574]">
-                    Specialists
+                  <a href="#doctors" className="hover:text-white">
+                    Doctors
                   </a>
                 </li>
                 <li>
-                  <Link href="/control" className="inline-flex items-center gap-1.5 hover:text-[#E3F574]">
+                  <Link href="/control" className="inline-flex items-center gap-1.5 hover:text-white">
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    Staff Admin Panel
+                    Admin Panel (/control)
                   </Link>
                 </li>
               </ul>
             </div>
           </div>
-
-          <div className="mt-10 border-t border-white/10 pt-5 text-xs text-white/45">
+          <div className="mt-10 border-t border-white/10 pt-5 text-xs text-neutral-500">
             © {new Date().getFullYear()} Dental Works &amp; Aesthetics (DWA Lahore). All rights reserved.
           </div>
         </footer>

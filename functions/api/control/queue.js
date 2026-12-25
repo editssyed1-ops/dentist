@@ -14,46 +14,73 @@ export async function onRequestGet({ request, env }) {
   if (!(await requireAdmin(request, env))) return jsonResponse({ error: 'Unauthorized' }, 401);
 
   const url = new URL(request.url);
-  const date = url.searchParams.get('date') || getPktDateString();
+  const today = getPktDateString();
+  const date = url.searchParams.get('date') || today;
   const branch = url.searchParams.get('branch') || 'All';
   const showAll = url.searchParams.get('all') === '1';
+
+  const baseSelect = `
+    SELECT t.*, COALESCE(s.price_pkr, 0) AS service_price_pkr
+    FROM tokens t
+    LEFT JOIN services s ON s.id = t.service_id
+  `;
 
   let tokensStmt;
   if (showAll) {
     tokensStmt =
       branch !== 'All'
         ? env.DB.prepare(
-            `SELECT * FROM tokens WHERE branch = ?1 ORDER BY token_date DESC, seq_number ASC LIMIT 300`
+            `${baseSelect} WHERE t.branch = ?1 ORDER BY t.token_date DESC, t.seq_number ASC LIMIT 500`
           ).bind(branch)
-        : env.DB.prepare(`SELECT * FROM tokens ORDER BY token_date DESC, seq_number ASC LIMIT 300`);
+        : env.DB.prepare(
+            `${baseSelect} ORDER BY t.token_date DESC, t.seq_number ASC LIMIT 500`
+          );
   } else {
     tokensStmt =
       branch !== 'All'
         ? env.DB.prepare(
-            `SELECT * FROM tokens WHERE token_date = ?1 AND branch = ?2 ORDER BY seq_number ASC`
+            `${baseSelect} WHERE t.token_date = ?1 AND t.branch = ?2 ORDER BY t.seq_number ASC`
           ).bind(date, branch)
-        : env.DB.prepare(`SELECT * FROM tokens WHERE token_date = ?1 ORDER BY seq_number ASC`).bind(date);
+        : env.DB.prepare(
+            `${baseSelect} WHERE t.token_date = ?1 ORDER BY t.seq_number ASC`
+          ).bind(date);
   }
 
-  const [{ results }, summary, versionRow] = await Promise.all([
+  let summaryResults = [];
+  const [{ results }, versionRow] = await Promise.all([
     tokensStmt.all(),
-    env.DB.prepare(
+    env.DB.prepare(`SELECT value FROM settings WHERE key = 'queue_version'`).first(),
+  ]);
+
+  try {
+    const sRes = await env.DB.prepare(
+      `SELECT token_date, branch, COUNT(*) AS total,
+         SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,
+         SUM(CASE WHEN source='online' THEN 1 ELSE 0 END) AS online_count,
+         SUM(CASE WHEN source='walk_in' THEN 1 ELSE 0 END) AS walk_in_count,
+         SUM(COALESCE(paid_amount_pkr, 0)) AS collected_pkr,
+         SUM(CASE WHEN COALESCE(fee_pkr, 0) > COALESCE(paid_amount_pkr, 0) THEN COALESCE(fee_pkr, 0) - COALESCE(paid_amount_pkr, 0) ELSE 0 END) AS pending_pkr
+       FROM tokens GROUP BY token_date, branch ORDER BY token_date DESC LIMIT 60`
+    ).all();
+    summaryResults = sRes.results || [];
+  } catch {
+    const sRes = await env.DB.prepare(
       `SELECT token_date, branch, COUNT(*) AS total,
          SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,
          SUM(CASE WHEN source='online' THEN 1 ELSE 0 END) AS online_count,
          SUM(CASE WHEN source='walk_in' THEN 1 ELSE 0 END) AS walk_in_count
-       FROM tokens GROUP BY token_date, branch ORDER BY token_date DESC LIMIT 40`
-    ).all(),
-    env.DB.prepare(`SELECT value FROM settings WHERE key = 'queue_version'`).first(),
-  ]);
+       FROM tokens GROUP BY token_date, branch ORDER BY token_date DESC LIMIT 60`
+    ).all();
+    summaryResults = sRes.results || [];
+  }
 
   return jsonResponse({
-    today: getPktDateString(),
+    today,
     date,
     branch,
     queue_version: versionRow?.value || '0',
     tokens: results || [],
-    date_summary: summary.results || [],
+    date_summary: summaryResults,
   });
 }
 
@@ -102,7 +129,6 @@ export async function onRequestPost(context) {
     const endMin = startMin + durationMin;
     const estimatedEndTime = minsToTime(endMin);
 
-    // Check overlap against already accepted tokens on the same date, branch, and doctor
     try {
       const existingRes = await env.DB.prepare(
         `SELECT id, token_code, patient_name, assigned_time, estimated_end_time, duration_min
@@ -137,7 +163,7 @@ export async function onRequestPost(context) {
       return jsonResponse(
         {
           error:
-            'Please run the 4-line ALTER TABLE migration SQL in Cloudflare D1 Console first to enable time slot assignment.',
+            'Please run the ALTER TABLE migration SQL in Cloudflare D1 Console first to enable time slot assignment.',
         },
         500
       );
@@ -163,7 +189,68 @@ export async function onRequestPost(context) {
     });
   }
 
-  // 3. Update status (tracks no_show_count accurately)
+  // 3. Record / update manual billing & payment for any token (per doctor / service)
+  if (b.action === 'update_billing' && b.id) {
+    const tok = await env.DB.prepare(`SELECT * FROM tokens WHERE id = ?1`).bind(Number(b.id)).first();
+    if (!tok) return jsonResponse({ error: 'Token not found' }, 404);
+
+    const feePkr = Math.max(0, Math.round(Number(b.fee_pkr) || 0));
+    const paidPkr = Math.max(0, Math.round(Number(b.paid_amount_pkr) || 0));
+    const allowedMethods = ['Cash', 'Card', 'Online Transfer', 'JazzCash / EasyPaisa'];
+    const method = allowedMethods.includes(String(b.payment_method || ''))
+      ? String(b.payment_method)
+      : 'Cash';
+
+    let paymentStatus = 'unpaid';
+    if (feePkr > 0 && paidPkr >= feePkr) paymentStatus = 'paid';
+    else if (paidPkr > 0 && paidPkr < feePkr) paymentStatus = 'partial';
+    else if (b.payment_status === 'paid' && feePkr === 0) paymentStatus = 'paid';
+
+    try {
+      await env.DB.prepare(
+        `UPDATE tokens
+         SET fee_pkr = ?1,
+             paid_amount_pkr = ?2,
+             payment_status = ?3,
+             payment_method = ?4,
+             paid_at = CASE WHEN ?3 IN ('paid','partial') THEN datetime('now') ELSE '' END,
+             updated_at = datetime('now')
+         WHERE id = ?5`
+      ).bind(feePkr, paidPkr, paymentStatus, method, tok.id).run();
+    } catch {
+      return jsonResponse(
+        {
+          error:
+            'Run the 5-line Billing ALTER TABLE SQL in Cloudflare D1 Console first to enable payment tracking.',
+        },
+        500
+      );
+    }
+
+    await bumpQueueVersion(env);
+    if (context.waitUntil) {
+      context.waitUntil(
+        fireWebhook(env, 'token.payment_updated', tok.token_code, {
+          branch: tok.branch,
+          doctor_name: tok.doctor_name,
+          service_name: tok.service_name,
+          fee_pkr: feePkr,
+          paid_amount_pkr: paidPkr,
+          payment_status: paymentStatus,
+          payment_method: method,
+        })
+      );
+    }
+    return jsonResponse({
+      ok: true,
+      fee_pkr: feePkr,
+      paid_amount_pkr: paidPkr,
+      payment_status: paymentStatus,
+      payment_method: method,
+    });
+  }
+
+  // 4. Update status (tracks no_show_count accurately)
   if (b.action === 'status' && b.id && b.status) {
     const allowed = ['waiting', 'in_chair', 'completed', 'no_show', 'cancelled'];
     if (!allowed.includes(b.status)) return jsonResponse({ error: 'Invalid status' }, 400);
@@ -189,7 +276,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: true });
   }
 
-  // 4. Call next waiting token (strictly per branch when selected!)
+  // 5. Call next waiting token (strictly per branch when selected!)
   if (b.action === 'call_next') {
     const d = b.date || getPktDateString();
     const hasBranch = b.branch && b.branch !== 'All';
@@ -213,7 +300,7 @@ export async function onRequestPost(context) {
     return jsonResponse({ ok: true, token_code: next.token_code });
   }
 
-  // 5. Delete token (keeps patients.visit_count accurate)
+  // 6. Delete token (keeps patients.visit_count accurate)
   if (b.action === 'delete' && b.id) {
     const tok = await env.DB.prepare(`SELECT id, patient_id, token_code, branch FROM tokens WHERE id = ?1`).bind(Number(b.id)).first();
     if (tok) {

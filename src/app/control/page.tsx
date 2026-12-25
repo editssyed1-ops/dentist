@@ -10,7 +10,11 @@ import {
   Clock,
   Eye,
   EyeOff,
+  History,
   Image as ImageIcon,
+  Printer,
+  Receipt,
+  Search,
   LogOut,
   Plus,
   RefreshCw,
@@ -24,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 
-type Tab = 'queue' | 'walk_in' | 'doctors' | 'services' | 'media' | 'patients' | 'settings';
+type Tab = 'queue' | 'walk_in' | 'history' | 'doctors' | 'services' | 'media' | 'patients' | 'settings';
 type BranchFilter = 'All' | 'DHA Phase 5' | 'Model Town';
 
 function format12h(hhmm?: string) {
@@ -48,6 +52,13 @@ export default function ControlPage() {
   const [toast, setToast] = useState('');
 
   const [tokens, setTokens] = useState<any[]>([]);
+  const [allTokens, setAllTokens] = useState<any[]>([]);
+  const [historySearch, setHistorySearch] = useState('');
+  const [viewTarget, setViewTarget] = useState<any>(null);
+  const [billFee, setBillFee] = useState('0');
+  const [billPaid, setBillPaid] = useState('0');
+  const [billMethod, setBillMethod] = useState('Cash');
+  const [billSaving, setBillSaving] = useState(false);
   const [doctors, setDoctors] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
   const [patients, setPatients] = useState<any[]>([]);
@@ -108,8 +119,13 @@ export default function ControlPage() {
           branchFilter === 'All'
             ? '/api/control/queue'
             : `/api/control/queue?branch=${encodeURIComponent(branchFilter)}`;
-        const [q, d, s, p, st, cl] = await Promise.all([
+        const histUrl =
+          branchFilter === 'All'
+            ? '/api/control/queue?all=1'
+            : `/api/control/queue?all=1&branch=${encodeURIComponent(branchFilter)}`;
+        const [q, qAll, d, s, p, st, cl] = await Promise.all([
           fetch(qUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+          fetch(histUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/doctors', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/services', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/patients', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
@@ -117,6 +133,7 @@ export default function ControlPage() {
           fetch('/api/control/upload', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         setTokens(q.tokens || []);
+        setAllTokens(qAll.tokens || []);
         setDoctors(d.doctors || []);
         setServices(s.services || []);
         setPatients(p.patients || []);
@@ -284,6 +301,53 @@ export default function ControlPage() {
     notify(`${d.token_code} scheduled for ${format12h(d.assigned_time)} (${d.duration_min} mins)`);
   }
 
+  function openViewModal(tok: any) {
+    setViewTarget(tok);
+    const defaultFee = Number(tok.fee_pkr || 0) > 0 ? Number(tok.fee_pkr) : Number(tok.service_price_pkr || 0);
+    setBillFee(String(defaultFee));
+    setBillPaid(String(Number(tok.paid_amount_pkr || 0)));
+    setBillMethod(tok.payment_method || 'Cash');
+  }
+
+  async function saveBilling(e: React.FormEvent) {
+    e.preventDefault();
+    if (!viewTarget) return;
+    setBillSaving(true);
+    try {
+      const res = await post(
+        '/api/control/queue',
+        {
+          action: 'update_billing',
+          id: viewTarget.id,
+          fee_pkr: Number(billFee) || 0,
+          paid_amount_pkr: Number(billPaid) || 0,
+          payment_method: billMethod,
+        },
+        `Billing saved for ${viewTarget.token_code}!`
+      );
+      if (res.ok) {
+        setViewTarget({
+          ...viewTarget,
+          fee_pkr: res.data.fee_pkr,
+          paid_amount_pkr: res.data.paid_amount_pkr,
+          payment_status: res.data.payment_status,
+          payment_method: res.data.payment_method,
+        });
+      }
+    } finally {
+      setBillSaving(false);
+    }
+  }
+
+  function formatEndTime(startHHMM: string, durStr: string) {
+    if (!startHHMM || !startHHMM.includes(':')) return '';
+    const [h, m] = startHHMM.split(':').map(Number);
+    const tot = h * 60 + m + (Number(durStr) || 30);
+    const eh = String(Math.floor(tot / 60) % 24).padStart(2, '0');
+    const em = String(tot % 60).padStart(2, '0');
+    return format12h(`${eh}:${em}`);
+  }
+
   const waitingCount = tokens.filter((t) => t.status === 'waiting').length;
   const inChair = tokens.find((t) => t.status === 'in_chair');
   const completedCount = tokens.filter((t) => t.status === 'completed').length;
@@ -367,6 +431,7 @@ export default function ControlPage() {
   const navItems: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: 'queue', label: 'Live Queue', icon: <CalendarClock className="h-4 w-4" /> },
     { id: 'walk_in', label: 'Walk-In Desk', icon: <UserPlus className="h-4 w-4" /> },
+    { id: 'history', label: 'Past Patients', icon: <History className="h-4 w-4" /> },
     { id: 'doctors', label: 'Doctors', icon: <Stethoscope className="h-4 w-4" /> },
     { id: 'services', label: 'Services', icon: <ShieldCheck className="h-4 w-4" /> },
     { id: 'media', label: 'Media & Cards', icon: <ImageIcon className="h-4 w-4" /> },
@@ -449,6 +514,8 @@ export default function ControlPage() {
                   ? 'Live Token Queue'
                   : tab === 'walk_in'
                   ? 'Walk-In Priority Desk'
+                  : tab === 'history'
+                  ? 'Past Patients & Billing'
                   : tab === 'media'
                   ? 'Media & Site Cards'
                   : tab.charAt(0).toUpperCase() + tab.slice(1)}
@@ -512,19 +579,19 @@ export default function ControlPage() {
             </div>
           </div>
 
-          {/* TAB: LIVE QUEUE */}
+          {/* TAB: LIVE QUEUE (Today Only — Clean Fixed Columns + View Invoice) */}
           {tab === 'queue' && (
             <div className="overflow-hidden rounded-[26px] bg-white shadow-sm">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[820px] text-left text-sm">
-                  <thead className="border-b border-black/10 bg-[#F7F8F9] text-xs font-bold uppercase text-[#646B70]">
+                <table className="w-full min-w-[880px] table-fixed text-left text-sm">
+                  <thead className="border-b border-black/10 bg-[#F7F8F9] text-[11px] font-bold uppercase tracking-wide text-[#646B70]">
                     <tr>
-                      <th className="p-4">Token</th>
-                      <th className="p-4">Patient</th>
-                      <th className="p-4">Doctor &amp; Branch</th>
-                      <th className="p-4">Assigned Time</th>
-                      <th className="p-4">Source / Status</th>
-                      <th className="p-4 text-right">Actions</th>
+                      <th className="w-[15%] px-5 py-3.5">Token</th>
+                      <th className="w-[19%] px-4 py-3.5">Patient</th>
+                      <th className="w-[18%] px-4 py-3.5">Doctor</th>
+                      <th className="w-[15%] px-4 py-3.5">Time Assigned</th>
+                      <th className="w-[11%] px-4 py-3.5">Status</th>
+                      <th className="w-[22%] px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-black/5">
@@ -535,95 +602,232 @@ export default function ControlPage() {
                         </td>
                       </tr>
                     ) : (
-                      tokens.map((t) => (
-                        <tr key={t.id} className="hover:bg-[#F7F8F9]/60">
-                          <td className="tabular-nums p-4 font-extrabold">{t.token_code}</td>
-                          <td className="p-4">
-                            <div className="font-semibold">{t.patient_name}</div>
-                            <div className="text-xs text-[#646B70]">{t.patient_phone}</div>
-                          </td>
-                          <td className="p-4 text-xs">
-                            <div className="font-semibold">{t.doctor_name}</div>
-                            <div className="text-[#646B70]">{t.branch}</div>
-                          </td>
-                          <td className="p-4 text-xs">
-                            {t.assigned_time ? (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F574] px-2.5 py-1 font-bold text-[#0F1012]">
-                                <Clock className="h-3 w-3" />
-                                {format12h(t.assigned_time)} ({t.duration_min || 30}m)
-                              </span>
-                            ) : (
-                              <span className="text-[#646B70]">Not assigned</span>
-                            )}
-                          </td>
-                          <td className="space-y-1 p-4">
-                            <div>
+                      tokens.map((t) => {
+                        const statusLabel =
+                          t.status === 'waiting' && t.accepted_at
+                            ? 'Accepted'
+                            : String(t.status).replace('_', ' ');
+                        const statusStyle =
+                          t.status === 'completed'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : t.status === 'in_chair'
+                            ? 'bg-[#0F1012] text-white'
+                            : t.accepted_at
+                            ? 'bg-[#E3F574] text-[#0F1012]'
+                            : 'bg-neutral-100 text-neutral-700';
+                        return (
+                          <tr key={t.id} className="align-middle transition hover:bg-[#F7F8F9]/70">
+                            <td className="tabular-nums truncate px-5 py-4 font-extrabold text-[#0F1012]">
+                              {t.token_code}
+                            </td>
+                            <td className="truncate px-4 py-4 font-semibold text-[#0F1012]">
+                              {t.patient_name}
+                            </td>
+                            <td className="truncate px-4 py-4 text-xs font-semibold text-[#4B5357]">
+                              {t.doctor_name}
+                            </td>
+                            <td className="px-4 py-4 text-xs">
+                              {t.assigned_time ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F574] px-2.5 py-1 font-bold text-[#0F1012]">
+                                  <Clock className="h-3 w-3 shrink-0" />
+                                  {format12h(t.assigned_time)}
+                                </span>
+                              ) : (
+                                <span className="text-[#646B70]">Not assigned</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-4">
                               <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                                  t.source === 'walk_in'
-                                    ? 'bg-[#0F1012] text-white'
-                                    : 'bg-neutral-200 text-[#0F1012]'
-                                }`}
+                                className={`inline-block rounded-full px-2.5 py-1 text-[11px] font-bold capitalize ${statusStyle}`}
                               >
-                                {t.source === 'walk_in' ? 'Walk-In' : 'Online'}
+                                {statusLabel}
                               </span>
-                            </div>
-                            <div className="text-[11px] font-bold capitalize text-[#5A6266]">
-                              {t.status === 'waiting' && t.accepted_at
-                                ? 'Accepted'
-                                : String(t.status).replace('_', ' ')}
-                            </div>
-                          </td>
-                          <td className="space-x-1.5 p-4 text-right">
-                            <button
-                              onClick={() => openAcceptModal(t)}
-                              className="rounded-full border border-[#0F1012] px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-[#0F1012] hover:text-white"
-                            >
-                              {t.assigned_time ? 'Edit Time' : 'Accept & Time'}
-                            </button>
-                            <button
-                              onClick={() =>
-                                post('/api/control/queue', {
-                                  action: 'status',
-                                  id: t.id,
-                                  status: 'in_chair',
-                                }, `Called ${t.token_code}`)
-                              }
-                              className="rounded-full bg-[#0F1012] px-3 py-1.5 text-xs font-bold text-white"
-                            >
-                              Call
-                            </button>
-                            <button
-                              onClick={() =>
-                                post('/api/control/queue', {
-                                  action: 'status',
-                                  id: t.id,
-                                  status: 'completed',
-                                }, `Completed ${t.token_code}`)
-                              }
-                              className="inline-flex items-center gap-1 rounded-full border border-black/20 px-3 py-1.5 text-xs font-bold"
-                            >
-                              <Check className="h-3 w-3" />
-                              Done
-                            </button>
-                            <button
-                              onClick={() =>
-                                post('/api/control/queue', { action: 'delete', id: t.id }, 'Token removed')
-                              }
-                              className="inline-flex rounded-full p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-700"
-                              aria-label="Delete token"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                            <td className="px-5 py-4 text-right">
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  onClick={() => openViewModal(t)}
+                                  className="inline-flex items-center gap-1 rounded-full border border-black/15 bg-white px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-neutral-100"
+                                >
+                                  <Receipt className="h-3 w-3" />
+                                  View
+                                </button>
+                                <button
+                                  onClick={() => openAcceptModal(t)}
+                                  className="rounded-full border border-[#0F1012] px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-[#0F1012] hover:text-white"
+                                >
+                                  {t.assigned_time ? 'Time' : 'Accept'}
+                                </button>
+                                <button
+                                  onClick={() =>
+                                    post('/api/control/queue', {
+                                      action: 'status',
+                                      id: t.id,
+                                      status: 'in_chair',
+                                    }, `Called ${t.token_code}`)
+                                  }
+                                  className="rounded-full bg-[#0F1012] px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800"
+                                >
+                                  Call
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
               </div>
             </div>
           )}
+
+          {/* TAB: PAST PATIENTS & DAILY BILLING HISTORY */}
+          {tab === 'history' && (() => {
+            const qLower = historySearch.trim().toLowerCase();
+            const filtered = allTokens.filter((t) => {
+              if (!qLower) return true;
+              return (
+                String(t.token_code || '').toLowerCase().includes(qLower) ||
+                String(t.patient_name || '').toLowerCase().includes(qLower) ||
+                String(t.patient_phone || '').toLowerCase().includes(qLower) ||
+                String(t.doctor_name || '').toLowerCase().includes(qLower) ||
+                String(t.token_date || '').toLowerCase().includes(qLower)
+              );
+            });
+            const grouped: Record<string, any[]> = {};
+            filtered.forEach((t) => {
+              const d = t.token_date || 'Unknown';
+              if (!grouped[d]) grouped[d] = [];
+              grouped[d].push(t);
+            });
+            const dates = Object.keys(grouped).sort((a, b) => (a < b ? 1 : -1));
+            const totalCollected = filtered.reduce((acc, t) => acc + Number(t.paid_amount_pkr || 0), 0);
+            const totalPending = filtered.reduce((acc, t) => {
+              const fee = Number(t.fee_pkr || 0);
+              const paid = Number(t.paid_amount_pkr || 0);
+              return acc + (fee > paid ? fee - paid : 0);
+            }, 0);
+
+            return (
+              <div className="space-y-5">
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="rounded-[24px] bg-white p-5 shadow-sm">
+                    <div className="text-xs font-semibold text-[#646B70]">Total Records</div>
+                    <div className="tabular-nums mt-1 text-2xl font-extrabold">{filtered.length}</div>
+                  </div>
+                  <div className="rounded-[24px] bg-[#0F1012] p-5 text-white shadow-sm">
+                    <div className="text-xs font-semibold text-neutral-400">Total Collected</div>
+                    <div className="tabular-nums mt-1 text-2xl font-extrabold text-[#E3F574]">
+                      PKR {totalCollected.toLocaleString('en-PK')}
+                    </div>
+                  </div>
+                  <div className="rounded-[24px] bg-white p-5 shadow-sm">
+                    <div className="text-xs font-semibold text-[#646B70]">Pending Balance</div>
+                    <div className="tabular-nums mt-1 text-2xl font-extrabold text-amber-700">
+                      PKR {totalPending.toLocaleString('en-PK')}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="relative">
+                  <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646B70]" />
+                  <input
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Search by date (2026-12-25), token code, patient name, phone, or doctor..."
+                    className="w-full rounded-full border border-black/15 bg-white py-3 pl-11 pr-5 text-sm outline-none focus:border-[#0F1012]"
+                  />
+                </div>
+
+                {dates.length === 0 ? (
+                  <div className="rounded-[26px] bg-white p-10 text-center text-sm text-[#646B70] shadow-sm">
+                    No past patient records match your filter.
+                  </div>
+                ) : (
+                  dates.map((dt) => {
+                    const list = grouped[dt];
+                    const dayCollected = list.reduce((a, t) => a + Number(t.paid_amount_pkr || 0), 0);
+                    const dayCompleted = list.filter((t) => t.status === 'completed').length;
+                    return (
+                      <div key={dt} className="overflow-hidden rounded-[26px] bg-white shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 bg-[#F7F8F9] px-5 py-3.5">
+                          <div className="flex items-center gap-3">
+                            <span className="rounded-full bg-[#0F1012] px-3.5 py-1 text-xs font-extrabold text-white">
+                              {dt}
+                            </span>
+                            <span className="text-xs font-semibold text-[#5A6266]">
+                              {list.length} checkups · {dayCompleted} completed
+                            </span>
+                          </div>
+                          <div className="tabular-nums text-xs font-extrabold text-emerald-800">
+                            Collected: PKR {dayCollected.toLocaleString('en-PK')}
+                          </div>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full min-w-[780px] table-fixed text-left text-xs">
+                            <thead className="border-b border-black/5 text-[10px] font-bold uppercase text-[#646B70]">
+                              <tr>
+                                <th className="w-[16%] px-5 py-2.5">Token</th>
+                                <th className="w-[18%] px-3 py-2.5">Patient</th>
+                                <th className="w-[22%] px-3 py-2.5">Doctor &amp; Service</th>
+                                <th className="w-[14%] px-3 py-2.5">Time</th>
+                                <th className="w-[18%] px-3 py-2.5">Payment</th>
+                                <th className="w-[12%] px-5 py-2.5 text-right">Details</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-black/5">
+                              {list.map((t) => {
+                                const fee = Number(t.fee_pkr || 0);
+                                const paid = Number(t.paid_amount_pkr || 0);
+                                const pStatus = t.payment_status || (paid > 0 && paid >= fee && fee > 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid');
+                                return (
+                                  <tr key={t.id} className="hover:bg-[#F7F8F9]/60">
+                                    <td className="tabular-nums truncate px-5 py-3 font-extrabold text-[#0F1012]">
+                                      {t.token_code}
+                                    </td>
+                                    <td className="truncate px-3 py-3 font-semibold">{t.patient_name}</td>
+                                    <td className="truncate px-3 py-3 text-[#4B5357]">
+                                      {t.doctor_name} · {t.service_name}
+                                    </td>
+                                    <td className="truncate px-3 py-3 text-[#4B5357]">
+                                      {t.assigned_time ? format12h(t.assigned_time) : '—'}
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                          pStatus === 'paid'
+                                            ? 'bg-emerald-100 text-emerald-800'
+                                            : pStatus === 'partial'
+                                            ? 'bg-amber-100 text-amber-800'
+                                            : 'bg-neutral-100 text-neutral-600'
+                                        }`}
+                                      >
+                                        {pStatus.toUpperCase()}
+                                        {fee > 0 || paid > 0 ? ` · PKR ${paid.toLocaleString('en-PK')}` : ''}
+                                      </span>
+                                    </td>
+                                    <td className="px-5 py-3 text-right">
+                                      <button
+                                        onClick={() => openViewModal(t)}
+                                        className="rounded-full border border-black/15 px-3 py-1 font-bold text-[#0F1012] hover:bg-[#0F1012] hover:text-white"
+                                      >
+                                        View
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })()}
 
           {/* TAB: DEDICATED WALK-IN DESK */}
           {tab === 'walk_in' && (
@@ -1172,98 +1376,127 @@ export default function ControlPage() {
         </main>
       </div>
 
-      {/* ACCEPT & ASSIGN TIME SLOT MODAL */}
+      {/* ACCEPT & ASSIGN TIME SLOT MODAL (Clean 2-Column Schedule Layout) */}
       {acceptTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-lg rounded-[28px] bg-white p-6 shadow-2xl sm:p-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-xl rounded-[30px] bg-white p-6 shadow-2xl sm:p-8">
             <div className="flex items-start justify-between border-b border-black/10 pb-4">
               <div>
-                <div className="text-xs font-bold text-[#646B70]">
-                  {acceptTarget.branch} · {acceptTarget.token_date}
+                <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#646B70]">
+                  <span className="rounded-full bg-[#F4F5F7] px-2.5 py-0.5 text-[#0F1012]">
+                    {acceptTarget.branch}
+                  </span>
+                  <span>{acceptTarget.token_date}</span>
                 </div>
-                <h3 className="mt-1 text-xl font-extrabold">
-                  Accept {acceptTarget.token_code} — {acceptTarget.patient_name}
+                <h3 className="mt-2 text-xl font-extrabold tracking-tight text-[#0F1012]">
+                  {acceptTarget.token_code} · {acceptTarget.patient_name}
                 </h3>
               </div>
               <button
                 onClick={() => setAcceptTarget(null)}
-                className="rounded-full p-1.5 hover:bg-neutral-100"
+                className="rounded-full p-2 text-[#646B70] hover:bg-neutral-100 hover:text-[#0F1012]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="mt-5 space-y-4">
-              {/* Live Booked & Free Windows */}
-              <div className="rounded-2xl bg-[#F4F5F7] p-4 text-xs">
-                <div className="font-bold text-[#0F1012]">
-                  Doctor Schedule ({acceptTarget.doctor_name})
+            <div className="mt-5 space-y-5">
+              <div className="overflow-hidden rounded-[22px] border border-black/10 bg-[#F7F8F9]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-black/10 bg-white px-4 py-3">
+                  <div className="text-xs font-extrabold text-[#0F1012]">
+                    {acceptTarget.doctor_name}
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#0F1012] px-3 py-1 text-[11px] font-bold text-white">
+                    <Clock className="h-3 w-3" />
+                    {slotsData?.hours?.label || 'Clinic Hours'}
+                  </div>
                 </div>
+
                 {slotsLoading ? (
-                  <p className="mt-2 text-[#646B70]">Loading free slots...</p>
+                  <div className="p-5 text-center text-xs text-[#646B70]">
+                    Loading doctor schedule...
+                  </div>
                 ) : (
-                  <>
-                    <div className="mt-2 text-[#5A6266]">
-                      Clinic Hours: <strong>{slotsData?.hours?.label || '—'}</strong>
-                    </div>
-                    {slotsData?.booked?.length > 0 && (
-                      <div className="mt-3">
-                        <div className="font-semibold text-red-700">Already Booked:</div>
-                        <div className="mt-1 flex flex-wrap gap-1.5">
+                  <div className="grid gap-3 p-4 sm:grid-cols-2">
+                    <div className="rounded-2xl border border-red-200/70 bg-red-50/70 p-3.5">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wide text-red-700">
+                        Already Booked ({slotsData?.booked?.length || 0})
+                      </div>
+                      {slotsData?.booked?.length > 0 ? (
+                        <div className="mt-2.5 space-y-1.5">
                           {slotsData.booked.map((b: any) => (
-                            <span
+                            <div
                               key={b.token_code}
-                              className="rounded-full bg-red-100 px-2.5 py-0.5 font-semibold text-red-800"
+                              className="flex items-center justify-between rounded-xl bg-white px-3 py-1.5 text-[11px] font-bold text-red-900 shadow-sm"
                             >
-                              {format12h(b.start)}–{format12h(b.end)} ({b.token_code})
-                            </span>
+                              <span className="tabular-nums">
+                                {format12h(b.start)}–{format12h(b.end)}
+                              </span>
+                              <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px]">
+                                {b.token_code}
+                              </span>
+                            </div>
                           ))}
                         </div>
+                      ) : (
+                        <div className="mt-2 text-xs font-medium text-red-700/75">
+                          No slots booked yet.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-3.5">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wide text-emerald-800">
+                        Free Windows (Click to pick)
                       </div>
-                    )}
-                    <div className="mt-3">
-                      <div className="font-semibold text-emerald-800">Free Windows:</div>
                       {slotsData?.free_windows?.length > 0 ? (
-                        <div className="mt-1 flex flex-wrap gap-1.5">
+                        <div className="mt-2.5 space-y-1.5">
                           {slotsData.free_windows.map((fw: any, idx: number) => (
                             <button
                               type="button"
                               key={idx}
                               onClick={() => setAssignTime(fw.start)}
-                              className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-900 hover:bg-emerald-200"
+                              className="flex w-full items-center justify-between rounded-xl bg-white px-3 py-1.5 text-[11px] font-bold text-emerald-900 shadow-sm transition hover:bg-emerald-600 hover:text-white"
                             >
-                              {format12h(fw.start)}–{format12h(fw.end)}
+                              <span className="tabular-nums">
+                                {format12h(fw.start)}–{format12h(fw.end)}
+                              </span>
+                              <span className="text-[10px] opacity-75">Use</span>
                             </button>
                           ))}
                         </div>
                       ) : (
-                        <div className="mt-1 font-semibold text-red-700">
-                          All clinic hours are fully booked on this date!
+                        <div className="mt-2 text-xs font-semibold text-red-700">
+                          Fully booked today.
                         </div>
                       )}
                     </div>
-                  </>
+                  </div>
                 )}
               </div>
 
               <form onSubmit={confirmAccept} className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block text-xs font-bold">Arrival Time *</label>
+                    <label className="mb-1.5 block text-xs font-bold text-[#0F1012]">
+                      Arrival Time *
+                    </label>
                     <input
                       required
                       type="time"
                       value={assignTime}
                       onChange={(e) => setAssignTime(e.target.value)}
-                      className="w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none focus:border-[#0F1012]"
+                      className="w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-[#0F1012]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-bold">Est. Duration *</label>
+                    <label className="mb-1.5 block text-xs font-bold text-[#0F1012]">
+                      Est. Duration *
+                    </label>
                     <select
                       value={assignDur}
                       onChange={(e) => setAssignDur(e.target.value)}
-                      className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm outline-none"
+                      className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none focus:border-[#0F1012]"
                     >
                       <option value="15">15 mins</option>
                       <option value="30">30 mins</option>
@@ -1275,16 +1508,215 @@ export default function ControlPage() {
                   </div>
                 </div>
 
+                {assignTime && (
+                  <div className="flex items-center justify-between rounded-xl bg-[#F4F5F7] px-4 py-2.5 text-xs">
+                    <span className="font-semibold text-[#5A6266]">Selected Slot Window</span>
+                    <span className="tabular-nums font-extrabold text-[#0F1012]">
+                      {format12h(assignTime)} – {formatEndTime(assignTime, assignDur)}
+                    </span>
+                  </div>
+                )}
+
                 {assignError && (
                   <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800">
                     {assignError}
                   </div>
                 )}
 
-                <button className="w-full rounded-full bg-[#0F1012] py-3.5 text-sm font-bold text-white hover:bg-neutral-800">
+                <button className="w-full rounded-full bg-[#0F1012] py-3.5 text-sm font-bold text-white transition hover:bg-neutral-800">
                   Accept &amp; Assign Time Slot
                 </button>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW TOKEN DETAILS & BILLING INVOICE MODAL */}
+      {viewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-[30px] bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between border-b border-black/10 pb-4">
+              <div>
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#646B70]">
+                  <span>DWA Lahore Invoice Card</span>
+                  <span>·</span>
+                  <span>{viewTarget.token_date}</span>
+                </div>
+                <h3 className="tabular-nums mt-1 text-2xl font-extrabold text-[#0F1012]">
+                  {viewTarget.token_code}
+                </h3>
+              </div>
+              <button
+                onClick={() => setViewTarget(null)}
+                className="rounded-full p-2 text-[#646B70] hover:bg-neutral-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-3 rounded-2xl bg-[#F7F8F9] p-4 text-xs">
+              <div>
+                <div className="text-[#646B70]">Patient</div>
+                <div className="mt-0.5 font-bold text-[#0F1012]">{viewTarget.patient_name}</div>
+                <div className="text-[#646B70]">{viewTarget.patient_phone}</div>
+              </div>
+              <div>
+                <div className="text-[#646B70]">Branch &amp; Source</div>
+                <div className="mt-0.5 font-bold text-[#0F1012]">{viewTarget.branch}</div>
+                <div className="capitalize text-[#646B70]">
+                  {viewTarget.source === 'walk_in' ? 'Walk-In Priority' : 'Online Token'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#646B70]">Doctor</div>
+                <div className="mt-0.5 font-bold text-[#0F1012]">{viewTarget.doctor_name}</div>
+              </div>
+              <div>
+                <div className="text-[#646B70]">Service</div>
+                <div className="mt-0.5 font-bold text-[#0F1012]">{viewTarget.service_name}</div>
+              </div>
+              <div>
+                <div className="text-[#646B70]">Assigned Time</div>
+                <div className="mt-0.5 font-bold text-[#0F1012]">
+                  {viewTarget.assigned_time
+                    ? `${format12h(viewTarget.assigned_time)} (${viewTarget.duration_min || 30}m)`
+                    : 'Not assigned'}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#646B70]">Queue Status</div>
+                <div className="mt-0.5 font-bold capitalize text-[#0F1012]">
+                  {viewTarget.status === 'waiting' && viewTarget.accepted_at
+                    ? 'Accepted'
+                    : String(viewTarget.status).replace('_', ' ')}
+                </div>
+              </div>
+              {viewTarget.notes && (
+                <div className="col-span-2 border-t border-black/10 pt-2">
+                  <div className="text-[#646B70]">Notes</div>
+                  <div className="mt-0.5 text-[#0F1012]">{viewTarget.notes}</div>
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={saveBilling} className="mt-5 space-y-4 rounded-2xl border border-black/10 p-4">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#0F1012]">
+                  Billing &amp; Payment
+                </div>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                    viewTarget.payment_status === 'paid'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : viewTarget.payment_status === 'partial'
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-neutral-100 text-neutral-600'
+                  }`}
+                >
+                  {viewTarget.payment_status || 'unpaid'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#646B70]">
+                    Total Fee (PKR)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={billFee}
+                    onChange={(e) => setBillFee(e.target.value)}
+                    className="tabular-nums w-full rounded-xl border border-black/15 px-3 py-2 text-sm font-bold outline-none focus:border-[#0F1012]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#646B70]">
+                    Amount Paid (PKR)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={billPaid}
+                    onChange={(e) => setBillPaid(e.target.value)}
+                    className="tabular-nums w-full rounded-xl border border-black/15 px-3 py-2 text-sm font-bold outline-none focus:border-[#0F1012]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-[#646B70]">
+                  Payment Method
+                </label>
+                <select
+                  value={billMethod}
+                  onChange={(e) => setBillMethod(e.target.value)}
+                  className="w-full rounded-xl border border-black/15 bg-white px-3 py-2 text-sm font-semibold outline-none focus:border-[#0F1012]"
+                >
+                  <option value="Cash">Cash</option>
+                  <option value="Card">Card</option>
+                  <option value="JazzCash / EasyPaisa">JazzCash / EasyPaisa</option>
+                  <option value="Online Transfer">Online Transfer</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  disabled={billSaving}
+                  className="flex-1 rounded-full bg-[#0F1012] py-2.5 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-60"
+                >
+                  {billSaving ? 'Saving...' : 'Save Payment'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillPaid(billFee)}
+                  className="rounded-full bg-[#E3F574] px-4 py-2.5 text-xs font-extrabold text-[#0F1012] hover:brightness-95"
+                >
+                  Mark Full Paid
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1 rounded-full border border-black/20 px-3.5 py-2.5 text-xs font-bold text-[#0F1012] hover:bg-neutral-100"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  Print
+                </button>
+              </div>
+            </form>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-4">
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    post('/api/control/queue', { action: 'status', id: viewTarget.id, status: 'completed' }, `${viewTarget.token_code} marked Completed`);
+                    setViewTarget({ ...viewTarget, status: 'completed' });
+                  }}
+                  className="rounded-full border border-emerald-300 bg-emerald-50 px-3.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                >
+                  ✓ Mark Done
+                </button>
+                <button
+                  onClick={() => {
+                    post('/api/control/queue', { action: 'status', id: viewTarget.id, status: 'no_show' }, `${viewTarget.token_code} marked No-Show`);
+                    setViewTarget({ ...viewTarget, status: 'no_show' });
+                  }}
+                  className="rounded-full border border-black/15 px-3.5 py-1.5 text-xs font-bold text-[#5A6266] hover:bg-neutral-100"
+                >
+                  No-Show
+                </button>
+              </div>
+              <button
+                onClick={() => {
+                  post('/api/control/queue', { action: 'delete', id: viewTarget.id }, `${viewTarget.token_code} deleted`);
+                  setViewTarget(null);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-red-200 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </button>
             </div>
           </div>
         </div>

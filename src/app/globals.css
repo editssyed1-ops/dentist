@@ -2,17 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  font-family: "DM Sans", system-ui, sans-serif;
-  background-color: #F6F2EB;
-  color: #162225;
-  overflow-x: clip;
+@layer base {
+  html {
+    background: #F6F2EB;
+    color: #162225;
+    font-family: "DM Sans", system-ui, -apple-system, sans-serif;
+    scroll-behavior: smooth;
+  }
+  body {
+    overflow-x: hidden;
+  }
+  h1, h2, h3, h4, .font-display {
+    font-family: "Libre Baskerville", Georgia, serif;
+  }
 }
 
-.font-editorial {
-  font-family: "Libre Baskerville", Georgia, serif;
-}
-
+/* Smooth kinetic marquee ribbon */
 @keyframes marqueeScroll {
   0% { transform: translateX(0); }
   100% { transform: translateX(-50%); }
@@ -20,13 +25,81 @@ body {
 .animate-marquee {
   display: flex;
   width: max-content;
-  animation: marqueeScroll 24s linear infinite;
+  animation: marqueeScroll 32s linear infinite;
+}
+.animate-marquee:hover {
+  animation-play-state: paused;
 }
 
+/* Gentle hero background zoom */
+@keyframes heroSlowZoom {
+  0% { transform: scale(1.0); }
+  50% { transform: scale(1.06); }
+  100% { transform: scale(1.0); }
+}
+.animate-hero-zoom {
+  animation: heroSlowZoom 22s ease-in-out infinite;
+}
+
+/* Video 2/3 inspired stage transitions */
+@keyframes stageIn {
+  0% { opacity: 0; transform: translateY(18px) scale(0.96); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-stage-in {
+  animation: stageIn 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes watermarkIn {
+  0% { opacity: 0; transform: translate(-50%, -50%) translateX(28px); }
+  100% { opacity: 0.08; transform: translate(-50%, -50%) translateX(0); }
+}
+.animate-watermark-in {
+  animation: watermarkIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Subtle floating treatment visual */
+@keyframes floatY {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.animate-float-y {
+  animation: floatY 5.5s ease-in-out infinite;
+}
+
+/* Drawer / modal entrance */
+@keyframes drawerIn {
+  0% { opacity: 0; transform: translateX(100%); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+.animate-drawer-in {
+  animation: drawerIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes fadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+.animate-fade-in {
+  animation: fadeIn 0.25s ease-out forwards;
+}
+
+/* Accessible reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .animate-marquee,
+  .animate-hero-zoom,
+  .animate-stage-in,
+  .animate-watermark-in,
+  .animate-float-y,
+  .animate-drawer-in,
+  .animate-fade-in {
+    animation: none !important;
   }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

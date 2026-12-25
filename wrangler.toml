@@ -2,11 +2,7 @@ name = "dwa-lahore"
 compatibility_date = "2024-11-01"
 pages_build_output_dir = "out"
 
-# D1 database binding is optional here if you bind it from Cloudflare Dashboard:
-# Pages -> Settings -> Functions -> D1 database bindings -> Variable name: DB
-# If you prefer wrangler.toml, uncomment below and paste your real Database ID:
-#
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "dwa-lahore-db"
-# database_id = "YOUR_REAL_D1_DATABASE_ID"
+[[d1_databases]]
+binding = "DB"
+database_name = "dwa-lahore-db"
+database_id = "PASTE_FULL_D1_UUID_FROM_CLOUDFLARE_OVERVIEW"

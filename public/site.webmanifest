@@ -1,0 +1,14 @@
+{
+  "name": "DWA Lahore — Dental Works & Aesthetics",
+  "short_name": "DWA Lahore",
+  "description": "Dental Works & Aesthetics Lahore. Live online token booking and specialist dental care at DHA Phase 5 and Model Town.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0F1012",
+  "theme_color": "#0F1012",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

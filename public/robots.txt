@@ -1,0 +1,22 @@
+User-agent: *
+Allow: /
+Disallow: /control
+Disallow: /api/
+Disallow: /my-bookings
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: GPTBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+Sitemap: https://dentist-64k.pages.dev/sitemap.xml

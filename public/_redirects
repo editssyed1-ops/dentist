@@ -1,4 +1,11 @@
 /admin / 302
 /admin/* / 302
+/dashboard / 302
+/dashboard/* / 302
 /wp-admin / 302
+/wp-admin/* / 302
 /wp-login.php / 302
+/phpmyadmin / 302
+/cpanel / 302
+/.env / 302
+/.git/* / 302

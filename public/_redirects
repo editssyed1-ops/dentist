@@ -1,4 +1,4 @@
-/admin /404.html 404
-/admin/* /404.html 404
-/wp-admin /404.html 404
-/wp-login.php /404.html 404
+/admin / 302
+/admin/* / 302
+/wp-admin / 302
+/wp-login.php / 302

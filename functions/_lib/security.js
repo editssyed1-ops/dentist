@@ -1,6 +1,11 @@
 // Shared helpers for DWA Lahore Cloudflare Pages Functions
 // Zero external dependencies — uses native Web Crypto API.
 
+export const BRANCH_HOURS = {
+  'DHA Phase 5': { openMin: 11 * 60, closeMin: 19 * 60, label: '11:00 AM - 7:00 PM' },
+  'Model Town': { openMin: 16 * 60, closeMin: 21 * 60, label: '4:00 PM - 9:00 PM' },
+};
+
 export function jsonResponse(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -26,6 +31,19 @@ export function formatTokenPrefix(dateStr) {
 
 export function formatTokenCode(dateStr, seq) {
   return `DL ${formatTokenPrefix(dateStr)}-${String(seq).padStart(3, '0')}`;
+}
+
+export function timeToMins(hhmm) {
+  if (!hhmm || !String(hhmm).includes(':')) return null;
+  const [h, m] = String(hhmm).split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+export function minsToTime(totalMins) {
+  const h = Math.floor(totalMins / 60) % 24;
+  const m = totalMins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
 export function normalizePkPhone(raw) {
@@ -130,6 +148,15 @@ export async function getAuthenticatedPatient(request, env) {
   return row || null;
 }
 
+export async function bumpQueueVersion(env) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO settings (key, value, updated_at) VALUES ('queue_version', ?1, datetime('now'))
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+    ).bind(String(Date.now())).run();
+  } catch {}
+}
+
 export async function fireWebhook(env, eventType, tokenCode, payloadObj) {
   let targetUrl = env.WEBHOOK_URL || '';
   if (!targetUrl) {
@@ -168,6 +195,7 @@ export async function issueNextToken(env, context, {
   const tokenDate = dateStr || getPktDateString();
   const src = source === 'walk_in' ? 'walk_in' : 'online';
   const nowMs = Date.now();
+  const cleanBranch = branch === 'Model Town' ? 'Model Town' : 'DHA Phase 5';
 
   // Upsert patient record
   await env.DB.prepare(
@@ -197,7 +225,7 @@ export async function issueNextToken(env, context, {
   // Atomic retry loop to enforce UNIQUE(token_date, seq_number)
   let tokenCode = '';
   let seq = 1;
-  for (let attempt = 0; attempt < 5; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     const row = await env.DB.prepare(
       `SELECT COALESCE(MAX(seq_number), 0) AS max_seq FROM tokens WHERE token_date = ?1`
     ).bind(tokenDate).first();
@@ -213,11 +241,11 @@ export async function issueNextToken(env, context, {
         tokenCode, tokenDate, seq, patient.id, normPhone, name,
         doctorId ? Number(doctorId) : null, doctorName,
         serviceId ? Number(serviceId) : null, serviceName,
-        branch || 'DHA Phase 5', src, notes || '', nowMs
+        cleanBranch, src, notes || '', nowMs
       ).run();
       break;
     } catch (err) {
-      if (attempt === 4) throw err;
+      if (attempt === 5) throw err;
     }
   }
 
@@ -225,7 +253,20 @@ export async function issueNextToken(env, context, {
     `UPDATE patients SET visit_count = visit_count + 1, updated_at = datetime('now') WHERE id = ?1`
   ).bind(patient.id).run();
 
-  const created = { token_code: tokenCode, token_date: tokenDate, seq_number: seq, patient_name: name, patient_phone: normPhone, doctor_name: doctorName, service_name: serviceName, branch: branch || 'DHA Phase 5', source: src, status: 'waiting' };
+  await bumpQueueVersion(env);
+
+  const created = {
+    token_code: tokenCode,
+    token_date: tokenDate,
+    seq_number: seq,
+    patient_name: name,
+    patient_phone: normPhone,
+    doctor_name: doctorName,
+    service_name: serviceName,
+    branch: cleanBranch,
+    source: src,
+    status: 'waiting',
+  };
   if (context && context.waitUntil) {
     context.waitUntil(fireWebhook(env, 'token.created', tokenCode, created));
   }

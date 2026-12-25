@@ -7,6 +7,8 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
+  Eye,
+  EyeOff,
   MapPin,
   Menu,
   Phone,
@@ -202,6 +204,7 @@ export default function HomePage() {
   const [notes, setNotes] = useState('');
   const [createAccount, setCreateAccount] = useState(false);
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [bookError, setBookError] = useState('');
   const [issuedToken, setIssuedToken] = useState<IssuedToken | null>(null);
@@ -247,8 +250,10 @@ export default function HomePage() {
       els.forEach((el) => {
         if (el.classList.contains('in-view')) return;
         const rect = el.getBoundingClientRect();
-        if (rect.top <= vh * 0.96 && rect.bottom >= -120) {
+        if (rect.top <= vh * 0.95 && rect.bottom >= 40) {
           el.classList.add('in-view');
+        } else {
+          el.classList.remove('in-view');
         }
       });
     };
@@ -260,7 +265,8 @@ export default function HomePage() {
           entries.forEach((entry) => {
             if (entry.isIntersecting) {
               entry.target.classList.add('in-view');
-              io?.unobserve(entry.target);
+            } else {
+              entry.target.classList.remove('in-view');
             }
           });
         },
@@ -331,6 +337,14 @@ export default function HomePage() {
         return;
       }
       setIssuedToken(data.token);
+      try {
+        if ('BroadcastChannel' in window) {
+          const ch = new BroadcastChannel('dwa-live-queue');
+          ch.postMessage({ type: 'token.created', token: data.token });
+          ch.close();
+        }
+        localStorage.setItem('dwa_queue_ping', String(Date.now()));
+      } catch {}
       setFullName('');
       setPhone('');
       setEmail('');
@@ -678,7 +692,23 @@ export default function HomePage() {
         </section>
 
         {/* 4. SPECIALISTS (Our Real Doctors) */}
-        <section id="doctors" className="grid gap-6 md:grid-cols-2">
+        <section id="doctors" className="space-y-8">
+          <div data-anim="up" className="rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[34px] sm:p-10">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <div className="text-xs font-bold uppercase tracking-wider text-[#6A7276]">
+                  Meet Our Specialists
+                </div>
+                <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-[#0F1012] sm:text-5xl">
+                  Our Dental Team
+                </h2>
+              </div>
+              <p className="max-w-md text-sm leading-relaxed text-[#5A6266]">
+                Experienced specialists dedicated to painless implants, clear aligners, and natural smile aesthetics across both Lahore branches.
+              </p>
+            </div>
+          </div>
+          <div className="grid gap-6 md:grid-cols-2">
           {doctors.map((doc, idx) => (
             <div
               key={doc.id}
@@ -712,6 +742,7 @@ export default function HomePage() {
               </div>
             </div>
           ))}
+          </div>
         </section>
 
         {/* 5. HOW ONLINE TOKEN WORKS (3 Steps) */}
@@ -1044,6 +1075,7 @@ export default function HomePage() {
                         Doctor
                       </label>
                       <select
+                        required
                         value={selectedDoctorId}
                         onChange={(e) => setSelectedDoctorId(e.target.value)}
                         className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
@@ -1094,15 +1126,25 @@ export default function HomePage() {
                   </label>
 
                   {createAccount && (
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Set account password (min 6 characters)"
-                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPw ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Set account password (min 6 characters)"
+                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 pr-11 text-sm outline-none focus:border-[#0F1012]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPw((v) => !v)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#646B70] hover:text-[#0F1012]"
+                        aria-label={showPw ? 'Hide password' : 'Show password'}
+                      >
+                        {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   )}
 
                   {bookError && (

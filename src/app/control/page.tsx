@@ -1,31 +1,50 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
   Bell,
   CalendarClock,
   Check,
+  Clock,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
   LogOut,
   Plus,
   RefreshCw,
   ShieldCheck,
   Stethoscope,
   Trash2,
+  UserPlus,
   Users,
   Webhook,
+  X,
 } from 'lucide-react';
 
-type Tab = 'queue' | 'doctors' | 'services' | 'patients' | 'settings';
+type Tab = 'queue' | 'walk_in' | 'doctors' | 'services' | 'patients' | 'settings';
+type BranchFilter = 'All' | 'DHA Phase 5' | 'Model Town';
+
+function format12h(hhmm?: string) {
+  if (!hhmm || !hhmm.includes(':')) return '';
+  const [hStr, mStr] = hhmm.split(':');
+  let h = Number(hStr);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${h}:${mStr} ${ampm}`;
+}
 
 export default function ControlPage() {
   const [authed, setAuthed] = useState(false);
   const [checking, setChecking] = useState(true);
   const [pw, setPw] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState<Tab>('queue');
+  const [branchFilter, setBranchFilter] = useState<BranchFilter>('All');
   const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState('');
 
   const [tokens, setTokens] = useState<any[]>([]);
   const [doctors, setDoctors] = useState<any[]>([]);
@@ -34,11 +53,23 @@ export default function ControlPage() {
   const [webhooks, setWebhooks] = useState<any[]>([]);
   const [webhookUrl, setWebhookUrl] = useState('');
 
-  // Form states
+  // Accept & Assign Time Modal state
+  const [acceptTarget, setAcceptTarget] = useState<any>(null);
+  const [slotsData, setSlotsData] = useState<any>(null);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [assignTime, setAssignTime] = useState('16:00');
+  const [assignDur, setAssignDur] = useState('30');
+  const [assignError, setAssignError] = useState('');
+
+  // Walk-In form
   const [wiName, setWiName] = useState('');
   const [wiPhone, setWiPhone] = useState('');
   const [wiBranch, setWiBranch] = useState('DHA Phase 5');
   const [wiDoc, setWiDoc] = useState('');
+  const [wiSvc, setWiSvc] = useState('');
+  const [wiNotes, setWiNotes] = useState('');
+
+  // Doctors & Services forms
   const [dName, setDName] = useState('');
   const [dRole, setDRole] = useState('');
   const [dBranch, setDBranch] = useState('Both');
@@ -46,39 +77,94 @@ export default function ControlPage() {
   const [sCat, setSCat] = useState('');
   const [sDur, setSDur] = useState('30');
   const [sFee, setSFee] = useState('10000');
+  const [sImg, setSImg] = useState('');
 
-  async function loadAll() {
-    setLoading(true);
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(''), 3200);
+  };
+
+  const broadcastSync = () => {
     try {
-      const [q, d, s, p, st] = await Promise.all([
-        fetch('/api/control/queue').then((r) => r.json()).catch(() => ({})),
-        fetch('/api/control/doctors').then((r) => r.json()).catch(() => ({})),
-        fetch('/api/control/services').then((r) => r.json()).catch(() => ({})),
-        fetch('/api/control/patients').then((r) => r.json()).catch(() => ({})),
-        fetch('/api/control/settings').then((r) => r.json()).catch(() => ({})),
-      ]);
-      setTokens(q.tokens || []);
-      setDoctors(d.doctors || []);
-      setServices(s.services || []);
-      setPatients(p.patients || []);
-      setWebhooks(st.webhook_events || []);
-      setWebhookUrl(st.settings?.webhook_url || '');
-      if (!wiDoc && d.doctors?.[0]) setWiDoc(String(d.doctors[0].id));
-    } finally {
-      setLoading(false);
-    }
-  }
+      if ('BroadcastChannel' in window) {
+        const ch = new BroadcastChannel('dwa-live-queue');
+        ch.postMessage({ type: 'queue.updated', ts: Date.now() });
+        ch.close();
+      }
+      localStorage.setItem('dwa_queue_ping', String(Date.now()));
+    } catch {}
+  };
 
+  const loadAll = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const qUrl =
+          branchFilter === 'All'
+            ? '/api/control/queue'
+            : `/api/control/queue?branch=${encodeURIComponent(branchFilter)}`;
+        const [q, d, s, p, st] = await Promise.all([
+          fetch(qUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+          fetch('/api/control/doctors', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+          fetch('/api/control/services', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+          fetch('/api/control/patients', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+          fetch('/api/control/settings', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+        ]);
+        setTokens(q.tokens || []);
+        setDoctors(d.doctors || []);
+        setServices(s.services || []);
+        setPatients(p.patients || []);
+        setWebhooks(st.webhook_events || []);
+        setWebhookUrl(st.settings?.webhook_url || '');
+        if (!wiDoc && d.doctors?.[0]) setWiDoc(String(d.doctors[0].id));
+        if (!wiSvc && s.services?.[0]) setWiSvc(String(s.services[0].id));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [branchFilter, wiDoc, wiSvc]
+  );
+
+  // Check session
   useEffect(() => {
-    fetch('/api/control/me')
+    fetch('/api/control/me', { cache: 'no-store' })
       .then((r) => {
         if (r.ok) {
           setAuthed(true);
-          loadAll();
         }
       })
       .finally(() => setChecking(false));
   }, []);
+
+  // Load whenever authed or branch filter changes
+  useEffect(() => {
+    if (authed) loadAll();
+  }, [authed, branchFilter, loadAll]);
+
+  // Real-time auto-sync (BroadcastChannel instant + storage ping + tab focus + 3s silent sync)
+  useEffect(() => {
+    if (!authed) return;
+    const sync = () => loadAll(true);
+
+    let ch: BroadcastChannel | null = null;
+    if ('BroadcastChannel' in window) {
+      ch = new BroadcastChannel('dwa-live-queue');
+      ch.onmessage = sync;
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'dwa_queue_ping') sync();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', sync);
+    const iv = window.setInterval(sync, 3000);
+
+    return () => {
+      ch?.close();
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', sync);
+      window.clearInterval(iv);
+    };
+  }, [authed, loadAll]);
 
   async function login(e: React.FormEvent) {
     e.preventDefault();
@@ -90,12 +176,11 @@ export default function ControlPage() {
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
-      setErr(d.error || 'Login failed. Verify ADMIN_PASSWORD in Cloudflare Environment Variables.');
+      setErr(d.error || 'Login failed. Check ADMIN_PASSWORD in Cloudflare Environment Variables.');
       return;
     }
     setAuthed(true);
     setPw('');
-    loadAll();
   }
 
   async function logout() {
@@ -103,13 +188,70 @@ export default function ControlPage() {
     setAuthed(false);
   }
 
-  async function post(url: string, body: any) {
-    await fetch(url, {
+  async function post(url: string, body: any, successMsg?: string) {
+    const r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    loadAll();
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      notify(d.error || 'Action failed');
+      return { ok: false, data: d };
+    }
+    broadcastSync();
+    await loadAll(true);
+    if (successMsg) notify(successMsg);
+    return { ok: true, data: d };
+  }
+
+  // Open Accept & Assign Time Modal + load live free/booked slots
+  async function openAcceptModal(tok: any) {
+    setAcceptTarget(tok);
+    setAssignError('');
+    setAssignTime(tok.assigned_time || (tok.branch === 'Model Town' ? '16:00' : '11:00'));
+    setAssignDur(String(tok.duration_min || 30));
+    setSlotsLoading(true);
+    try {
+      const qs = new URLSearchParams({
+        date: tok.token_date,
+        branch: tok.branch,
+        doctor_id: String(tok.doctor_id || ''),
+      });
+      const r = await fetch(`/api/control/slots?${qs.toString()}`, { cache: 'no-store' });
+      const d = await r.json().catch(() => null);
+      setSlotsData(d);
+      if (d?.free_windows?.[0]?.start && !tok.assigned_time) {
+        setAssignTime(d.free_windows[0].start);
+      }
+    } finally {
+      setSlotsLoading(false);
+    }
+  }
+
+  async function confirmAccept(e: React.FormEvent) {
+    e.preventDefault();
+    if (!acceptTarget) return;
+    setAssignError('');
+    const r = await fetch('/api/control/queue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'accept',
+        id: acceptTarget.id,
+        assigned_time: assignTime,
+        duration_min: Number(assignDur),
+      }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      setAssignError(d.error || 'Could not assign time slot.');
+      return;
+    }
+    setAcceptTarget(null);
+    broadcastSync();
+    await loadAll(true);
+    notify(`${d.token_code} scheduled for ${format12h(d.assigned_time)} (${d.duration_min} mins)`);
   }
 
   const waitingCount = tokens.filter((t) => t.status === 'waiting').length;
@@ -134,7 +276,7 @@ export default function ControlPage() {
             </span>
             <div>
               <h1 className="text-xl font-extrabold">DWA Staff Control</h1>
-              <p className="text-xs text-neutral-400">Live Queue &amp; Clinic Admin Panel</p>
+              <p className="text-xs text-neutral-400">Live Queue &amp; Time Slot Admin Panel</p>
             </div>
           </div>
 
@@ -143,14 +285,24 @@ export default function ControlPage() {
               <label className="mb-1.5 block text-xs font-semibold text-neutral-300">
                 Admin Password
               </label>
-              <input
-                required
-                type="password"
-                value={pw}
-                onChange={(e) => setPw(e.target.value)}
-                placeholder="Enter ADMIN_PASSWORD"
-                className="w-full rounded-xl border border-white/15 bg-[#0F1012] px-4 py-3 text-sm text-white outline-none focus:border-white"
-              />
+              <div className="relative">
+                <input
+                  required
+                  type={showPw ? 'text' : 'password'}
+                  value={pw}
+                  onChange={(e) => setPw(e.target.value)}
+                  placeholder="Enter ADMIN_PASSWORD"
+                  className="w-full rounded-xl border border-white/15 bg-[#0F1012] px-4 py-3 pr-11 text-sm text-white outline-none focus:border-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
+                  aria-label={showPw ? 'Hide password' : 'Show password'}
+                >
+                  {showPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
 
             {err && (
@@ -165,11 +317,10 @@ export default function ControlPage() {
           </form>
 
           <p className="mt-6 text-center text-[11px] leading-relaxed text-neutral-400">
-            Password comes from Cloudflare Pages → Settings → Environment variables →{' '}
+            Uses your Cloudflare Pages Environment Variable{' '}
             <code className="rounded bg-white/10 px-1.5 py-0.5 text-white">ADMIN_PASSWORD</code>.
           </p>
-
-          <div className="mt-5 text-center">
+          <div className="mt-4 text-center">
             <Link
               href="/"
               className="inline-flex items-center gap-1.5 text-xs font-semibold text-neutral-300 hover:text-white"
@@ -185,6 +336,7 @@ export default function ControlPage() {
 
   const navItems: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: 'queue', label: 'Live Queue', icon: <CalendarClock className="h-4 w-4" /> },
+    { id: 'walk_in', label: 'Walk-In Desk', icon: <UserPlus className="h-4 w-4" /> },
     { id: 'doctors', label: 'Doctors', icon: <Stethoscope className="h-4 w-4" /> },
     { id: 'services', label: 'Services', icon: <ShieldCheck className="h-4 w-4" /> },
     { id: 'patients', label: 'Patients', icon: <Users className="h-4 w-4" /> },
@@ -193,17 +345,28 @@ export default function ControlPage() {
 
   return (
     <div className="min-h-screen bg-[#ECEEF0] text-[#0F1012]">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-5 p-3 sm:p-5 lg:flex-row">
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-full bg-[#0F1012] px-5 py-3 text-xs font-bold text-white shadow-2xl">
+          {toast}
+        </div>
+      )}
+
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-5 p-3 sm:p-5 lg:flex-row">
         {/* Sidebar */}
         <aside className="flex flex-col justify-between rounded-[28px] bg-[#0F1012] p-5 text-white lg:min-h-[calc(100vh-2.5rem)] lg:w-64 lg:shrink-0">
           <div>
-            <div className="flex items-center gap-3 border-b border-white/10 pb-5">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#0F1012]">
-                DW
-              </span>
-              <div>
-                <div className="text-sm font-extrabold">DWA Control</div>
-                <div className="text-[11px] text-neutral-400">24/7 Live Desk</div>
+            <div className="flex items-center justify-between border-b border-white/10 pb-5">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-xs font-extrabold text-[#0F1012]">
+                  DW
+                </span>
+                <div>
+                  <div className="text-sm font-extrabold">DWA Control</div>
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#E3F574]">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#E3F574]" />
+                    Live Sync On
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -244,31 +407,49 @@ export default function ControlPage() {
 
         {/* Main Content */}
         <main className="flex-1 space-y-5">
-          {/* Top Bar */}
+          {/* Header + Strict Branch Filter */}
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] bg-white p-6 shadow-sm">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-[#646B70]">
-                Dental Works &amp; Aesthetics
+                {branchFilter === 'All' ? 'Both Branches' : branchFilter}
               </div>
-              <h2 className="mt-1 text-2xl font-extrabold capitalize">
-                {tab === 'queue' ? 'Live Token Queue' : tab}
+              <h2 className="mt-1 text-2xl font-extrabold">
+                {tab === 'queue'
+                  ? 'Live Token Queue'
+                  : tab === 'walk_in'
+                  ? 'Walk-In Priority Desk'
+                  : tab.charAt(0).toUpperCase() + tab.slice(1)}
               </h2>
             </div>
 
-            <div className="flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {(['All', 'DHA Phase 5', 'Model Town'] as BranchFilter[]).map((b) => (
+                <button
+                  key={b}
+                  onClick={() => setBranchFilter(b)}
+                  className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                    branchFilter === b
+                      ? 'bg-[#0F1012] text-white'
+                      : 'border border-black/15 bg-[#F7F8F9] text-[#0F1012] hover:border-black/40'
+                  }`}
+                >
+                  {b === 'All' ? 'All Branches' : b}
+                </button>
+              ))}
               <button
-                onClick={() => post('/api/control/queue', { action: 'call_next' })}
-                className="inline-flex items-center gap-2 rounded-full bg-[#0F1012] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-neutral-800"
+                onClick={() =>
+                  post('/api/control/queue', { action: 'call_next', branch: branchFilter }, 'Next token called!')
+                }
+                className="inline-flex items-center gap-2 rounded-full bg-[#E3F574] px-5 py-2 text-xs font-extrabold text-[#0F1012] transition hover:brightness-95"
               >
                 <Bell className="h-3.5 w-3.5" />
-                Call Next Token
+                Call Next
               </button>
               <button
-                onClick={loadAll}
-                className="inline-flex items-center gap-2 rounded-full border border-black/15 bg-[#F7F8F9] px-4 py-2.5 text-xs font-bold text-[#0F1012] hover:border-black/40"
+                onClick={() => loadAll()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-black/15 bg-white px-3.5 py-2 text-xs font-bold"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
               </button>
             </div>
           </div>
@@ -281,7 +462,7 @@ export default function ControlPage() {
                 {inChair?.token_code || 'None'}
               </div>
               <div className="mt-1 text-[11px] text-neutral-400">
-                {inChair?.patient_name || 'Ready to call next'}
+                {inChair ? `${inChair.patient_name} · ${inChair.branch}` : 'Ready to call next'}
               </div>
             </div>
             <div className="rounded-[24px] bg-white p-5 shadow-sm">
@@ -298,100 +479,54 @@ export default function ControlPage() {
             </div>
           </div>
 
-          {/* TAB: QUEUE */}
+          {/* TAB: LIVE QUEUE */}
           {tab === 'queue' && (
-            <div className="space-y-5">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  post('/api/control/queue', {
-                    action: 'walk_in',
-                    name: wiName,
-                    phone: wiPhone,
-                    branch: wiBranch,
-                    doctor_id: wiDoc,
-                  });
-                  setWiName('');
-                  setWiPhone('');
-                }}
-                className="grid gap-3 rounded-[26px] bg-white p-5 shadow-sm md:grid-cols-5"
-              >
-                <input
-                  required
-                  value={wiName}
-                  onChange={(e) => setWiName(e.target.value)}
-                  placeholder="Walk-In Patient Name"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none focus:border-[#0F1012]"
-                />
-                <input
-                  required
-                  value={wiPhone}
-                  onChange={(e) => setWiPhone(e.target.value)}
-                  placeholder="Phone (03XX...)"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none focus:border-[#0F1012]"
-                />
-                <select
-                  value={wiBranch}
-                  onChange={(e) => setWiBranch(e.target.value)}
-                  className="rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm outline-none"
-                >
-                  <option>DHA Phase 5</option>
-                  <option>Model Town</option>
-                </select>
-                <select
-                  value={wiDoc}
-                  onChange={(e) => setWiDoc(e.target.value)}
-                  className="rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm outline-none"
-                >
-                  {doctors
-                    .filter((d) => d.active)
-                    .map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                </select>
-                <button className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F1012] px-4 py-2.5 text-xs font-bold text-white hover:bg-neutral-800">
-                  <Plus className="h-4 w-4" />
-                  Walk-In Token
-                </button>
-              </form>
-
-              <div className="overflow-hidden rounded-[26px] bg-white shadow-sm">
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[720px] text-left text-sm">
-                    <thead className="border-b border-black/10 bg-[#F7F8F9] text-xs font-bold uppercase text-[#646B70]">
+            <div className="overflow-hidden rounded-[26px] bg-white shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-left text-sm">
+                  <thead className="border-b border-black/10 bg-[#F7F8F9] text-xs font-bold uppercase text-[#646B70]">
+                    <tr>
+                      <th className="p-4">Token</th>
+                      <th className="p-4">Patient</th>
+                      <th className="p-4">Doctor &amp; Branch</th>
+                      <th className="p-4">Assigned Time</th>
+                      <th className="p-4">Source / Status</th>
+                      <th className="p-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-black/5">
+                    {tokens.length === 0 ? (
                       <tr>
-                        <th className="p-4">Token</th>
-                        <th className="p-4">Patient</th>
-                        <th className="p-4">Doctor &amp; Branch</th>
-                        <th className="p-4">Source</th>
-                        <th className="p-4">Status</th>
-                        <th className="p-4 text-right">Actions</th>
+                        <td colSpan={6} className="p-10 text-center text-sm text-[#646B70]">
+                          No tokens in {branchFilter === 'All' ? 'either branch' : branchFilter} yet today.
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-black/5">
-                      {tokens.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="p-10 text-center text-sm text-[#646B70]">
-                            No tokens issued yet today.
+                    ) : (
+                      tokens.map((t) => (
+                        <tr key={t.id} className="hover:bg-[#F7F8F9]/60">
+                          <td className="tabular-nums p-4 font-extrabold">{t.token_code}</td>
+                          <td className="p-4">
+                            <div className="font-semibold">{t.patient_name}</div>
+                            <div className="text-xs text-[#646B70]">{t.patient_phone}</div>
                           </td>
-                        </tr>
-                      ) : (
-                        tokens.map((t) => (
-                          <tr key={t.id} className="hover:bg-[#F7F8F9]/60">
-                            <td className="tabular-nums p-4 font-extrabold">{t.token_code}</td>
-                            <td className="p-4">
-                              <div className="font-semibold">{t.patient_name}</div>
-                              <div className="text-xs text-[#646B70]">{t.patient_phone}</div>
-                            </td>
-                            <td className="p-4 text-xs">
-                              <div className="font-semibold">{t.doctor_name}</div>
-                              <div className="text-[#646B70]">{t.branch}</div>
-                            </td>
-                            <td className="p-4">
+                          <td className="p-4 text-xs">
+                            <div className="font-semibold">{t.doctor_name}</div>
+                            <div className="text-[#646B70]">{t.branch}</div>
+                          </td>
+                          <td className="p-4 text-xs">
+                            {t.assigned_time ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#E3F574] px-2.5 py-1 font-bold text-[#0F1012]">
+                                <Clock className="h-3 w-3" />
+                                {format12h(t.assigned_time)} ({t.duration_min || 30}m)
+                              </span>
+                            ) : (
+                              <span className="text-[#646B70]">Not assigned</span>
+                            )}
+                          </td>
+                          <td className="space-y-1 p-4">
+                            <div>
                               <span
-                                className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                                   t.source === 'walk_in'
                                     ? 'bg-[#0F1012] text-white'
                                     : 'bg-neutral-200 text-[#0F1012]'
@@ -399,54 +534,170 @@ export default function ControlPage() {
                               >
                                 {t.source === 'walk_in' ? 'Walk-In' : 'Online'}
                               </span>
-                            </td>
-                            <td className="p-4">
-                              <span className="rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-bold capitalize">
-                                {String(t.status).replace('_', ' ')}
-                              </span>
-                            </td>
-                            <td className="space-x-1.5 p-4 text-right">
-                              <button
-                                onClick={() =>
-                                  post('/api/control/queue', {
-                                    action: 'status',
-                                    id: t.id,
-                                    status: 'in_chair',
-                                  })
-                                }
-                                className="rounded-full bg-[#0F1012] px-3 py-1.5 text-xs font-bold text-white"
-                              >
-                                Call
-                              </button>
-                              <button
-                                onClick={() =>
-                                  post('/api/control/queue', {
-                                    action: 'status',
-                                    id: t.id,
-                                    status: 'completed',
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 rounded-full border border-black/20 px-3 py-1.5 text-xs font-bold"
-                              >
-                                <Check className="h-3 w-3" />
-                                Done
-                              </button>
-                              <button
-                                onClick={() =>
-                                  post('/api/control/queue', { action: 'delete', id: t.id })
-                                }
-                                className="inline-flex rounded-full p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-700"
-                                aria-label="Delete token"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                            </div>
+                            <div className="text-[11px] font-bold capitalize text-[#5A6266]">
+                              {t.status === 'waiting' && t.accepted_at
+                                ? 'Accepted'
+                                : String(t.status).replace('_', ' ')}
+                            </div>
+                          </td>
+                          <td className="space-x-1.5 p-4 text-right">
+                            <button
+                              onClick={() => openAcceptModal(t)}
+                              className="rounded-full border border-[#0F1012] px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-[#0F1012] hover:text-white"
+                            >
+                              {t.assigned_time ? 'Edit Time' : 'Accept & Time'}
+                            </button>
+                            <button
+                              onClick={() =>
+                                post('/api/control/queue', {
+                                  action: 'status',
+                                  id: t.id,
+                                  status: 'in_chair',
+                                }, `Called ${t.token_code}`)
+                              }
+                              className="rounded-full bg-[#0F1012] px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              Call
+                            </button>
+                            <button
+                              onClick={() =>
+                                post('/api/control/queue', {
+                                  action: 'status',
+                                  id: t.id,
+                                  status: 'completed',
+                                }, `Completed ${t.token_code}`)
+                              }
+                              className="inline-flex items-center gap-1 rounded-full border border-black/20 px-3 py-1.5 text-xs font-bold"
+                            >
+                              <Check className="h-3 w-3" />
+                              Done
+                            </button>
+                            <button
+                              onClick={() =>
+                                post('/api/control/queue', { action: 'delete', id: t.id }, 'Token removed')
+                              }
+                              className="inline-flex rounded-full p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-700"
+                              aria-label="Delete token"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: DEDICATED WALK-IN DESK */}
+          {tab === 'walk_in' && (
+            <div className="rounded-[28px] bg-white p-7 shadow-sm sm:p-10">
+              <div className="max-w-xl">
+                <h3 className="text-xl font-extrabold">Issue Priority Walk-In Token</h3>
+                <p className="mt-1 text-xs text-[#646B70]">
+                  Walk-in patients receive priority over colliding online requests and appear
+                  immediately in the selected branch queue.
+                </p>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const res = await post(
+                      '/api/control/queue',
+                      {
+                        action: 'walk_in',
+                        name: wiName,
+                        phone: wiPhone,
+                        branch: wiBranch,
+                        doctor_id: wiDoc,
+                        service_id: wiSvc,
+                        notes: wiNotes,
+                      },
+                      'Walk-in token issued!'
+                    );
+                    if (res.ok) {
+                      setWiName('');
+                      setWiPhone('');
+                      setWiNotes('');
+                      setTab('queue');
+                    }
+                  }}
+                  className="mt-6 space-y-4"
+                >
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {['DHA Phase 5', 'Model Town'].map((b) => (
+                      <button
+                        type="button"
+                        key={b}
+                        onClick={() => setWiBranch(b)}
+                        className={`rounded-full border py-2.5 text-xs font-bold ${
+                          wiBranch === b
+                            ? 'border-[#0F1012] bg-[#0F1012] text-white'
+                            : 'border-black/15 bg-[#F7F8F9]'
+                        }`}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      required
+                      value={wiName}
+                      onChange={(e) => setWiName(e.target.value)}
+                      placeholder="Patient Name *"
+                      className="rounded-xl border border-black/15 px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
+                    />
+                    <input
+                      required
+                      value={wiPhone}
+                      onChange={(e) => setWiPhone(e.target.value)}
+                      placeholder="Phone (03XX...) *"
+                      className="rounded-xl border border-black/15 px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <select
+                      required
+                      value={wiDoc}
+                      onChange={(e) => setWiDoc(e.target.value)}
+                      className="rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none"
+                    >
+                      {doctors
+                        .filter((d) => d.active)
+                        .map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name}
+                          </option>
+                        ))}
+                    </select>
+                    <select
+                      value={wiSvc}
+                      onChange={(e) => setWiSvc(e.target.value)}
+                      className="rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none"
+                    >
+                      {services.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={wiNotes}
+                    onChange={(e) => setWiNotes(e.target.value)}
+                    placeholder="Reception notes (optional)"
+                    className="w-full rounded-xl border border-black/15 px-4 py-2.5 text-sm outline-none"
+                  />
+                  <button className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0F1012] py-3.5 text-sm font-bold text-white hover:bg-neutral-800">
+                    <Plus className="h-4 w-4" />
+                    Issue Walk-In Token
+                  </button>
+                </form>
               </div>
             </div>
           )}
@@ -457,7 +708,7 @@ export default function ControlPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  post('/api/control/doctors', { name: dName, role_title: dRole, branch: dBranch });
+                  post('/api/control/doctors', { name: dName, role_title: dRole, branch: dBranch }, 'Doctor added!');
                   setDName('');
                   setDRole('');
                 }}
@@ -504,7 +755,7 @@ export default function ControlPage() {
                       </div>
                     </div>
                     <button
-                      onClick={() => post('/api/control/doctors', { action: 'toggle', id: d.id })}
+                      onClick={() => post('/api/control/doctors', { action: 'toggle', id: d.id }, 'Duty updated')}
                       className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
                         d.active
                           ? 'bg-[#0F1012] text-white'
@@ -519,71 +770,98 @@ export default function ControlPage() {
             </div>
           )}
 
-          {/* TAB: SERVICES */}
+          {/* TAB: SERVICES (with Cloudinary / Image URL support) */}
           {tab === 'services' && (
             <div className="space-y-5">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  post('/api/control/services', {
-                    name: sName,
-                    category: sCat,
-                    duration_min: sDur,
-                    price_pkr: sFee,
-                  });
+                  post(
+                    '/api/control/services',
+                    {
+                      name: sName,
+                      category: sCat,
+                      duration_min: sDur,
+                      price_pkr: sFee,
+                      image_url: sImg.trim() || '/images/step-care.jpg',
+                    },
+                    'Service added!'
+                  );
                   setSName('');
                   setSCat('');
+                  setSImg('');
                 }}
-                className="grid gap-3 rounded-[26px] bg-white p-5 shadow-sm md:grid-cols-5"
+                className="space-y-3 rounded-[26px] bg-white p-5 shadow-sm"
               >
-                <input
-                  required
-                  value={sName}
-                  onChange={(e) => setSName(e.target.value)}
-                  placeholder="Service Name"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
-                />
-                <input
-                  required
-                  value={sCat}
-                  onChange={(e) => setSCat(e.target.value)}
-                  placeholder="Category"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
-                />
-                <input
-                  type="number"
-                  value={sDur}
-                  onChange={(e) => setSDur(e.target.value)}
-                  placeholder="Mins"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
-                />
-                <input
-                  type="number"
-                  value={sFee}
-                  onChange={(e) => setSFee(e.target.value)}
-                  placeholder="PKR"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
-                />
-                <button className="rounded-full bg-[#0F1012] px-4 py-2.5 text-xs font-bold text-white">
-                  + Add Service
-                </button>
+                <div className="grid gap-3 md:grid-cols-4">
+                  <input
+                    required
+                    value={sName}
+                    onChange={(e) => setSName(e.target.value)}
+                    placeholder="Service Name *"
+                    className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
+                  />
+                  <input
+                    required
+                    value={sCat}
+                    onChange={(e) => setSCat(e.target.value)}
+                    placeholder="Category *"
+                    className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
+                  />
+                  <input
+                    type="number"
+                    value={sDur}
+                    onChange={(e) => setSDur(e.target.value)}
+                    placeholder="Duration (mins)"
+                    className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
+                  />
+                  <input
+                    type="number"
+                    value={sFee}
+                    onChange={(e) => setSFee(e.target.value)}
+                    placeholder="Fee (PKR)"
+                    className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <div className="relative flex-1">
+                    <ImageIcon className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646B70]" />
+                    <input
+                      type="url"
+                      value={sImg}
+                      onChange={(e) => setSImg(e.target.value)}
+                      placeholder="Image URL (paste Cloudinary link, e.g. https://res.cloudinary.com/...)"
+                      className="w-full rounded-xl border border-black/15 py-2.5 pl-10 pr-3.5 text-sm outline-none"
+                    />
+                  </div>
+                  <button className="rounded-full bg-[#0F1012] px-6 py-2.5 text-xs font-bold text-white">
+                    + Add Service
+                  </button>
+                </div>
               </form>
 
               <div className="grid gap-4 md:grid-cols-2">
                 {services.map((s) => (
                   <div
                     key={s.id}
-                    className="flex items-center justify-between rounded-[24px] bg-white p-5 shadow-sm"
+                    className="flex items-center justify-between gap-3 rounded-[24px] bg-white p-4 shadow-sm"
                   >
-                    <div>
-                      <div className="font-bold">{s.name}</div>
-                      <div className="tabular-nums text-xs text-[#646B70]">
-                        {s.category} · {s.duration_min} mins · PKR{' '}
-                        {Number(s.price_pkr).toLocaleString('en-PK')}
+                    <div className="flex items-center gap-3.5">
+                      <img
+                        src={s.image_url || '/images/step-care.jpg'}
+                        alt={s.name}
+                        className="h-14 w-14 rounded-xl object-cover"
+                      />
+                      <div>
+                        <div className="font-bold">{s.name}</div>
+                        <div className="tabular-nums text-xs text-[#646B70]">
+                          {s.category} · {s.duration_min}m · PKR{' '}
+                          {Number(s.price_pkr).toLocaleString('en-PK')}
+                        </div>
                       </div>
                     </div>
                     <button
-                      onClick={() => post('/api/control/services', { action: 'delete', id: s.id })}
+                      onClick={() => post('/api/control/services', { action: 'delete', id: s.id }, 'Service removed')}
                       className="rounded-full border border-black/15 px-3 py-1.5 text-xs font-bold text-neutral-600 hover:border-red-300 hover:text-red-700"
                     >
                       Remove
@@ -611,7 +889,7 @@ export default function ControlPage() {
                       </span>
                     </div>
                     <div className="mt-1 text-xs text-[#646B70]">
-                      {p.phone} · Visits: {p.visit_count}
+                      {p.phone} · Visits: {p.visit_count} · No-shows: {p.no_show_count || 0}
                     </div>
                   </div>
                 ))
@@ -625,7 +903,7 @@ export default function ControlPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  post('/api/control/settings', { settings: { webhook_url: webhookUrl } });
+                  post('/api/control/settings', { settings: { webhook_url: webhookUrl } }, 'Webhook URL saved!');
                 }}
                 className="flex flex-col gap-3 rounded-[26px] bg-white p-5 shadow-sm sm:flex-row"
               >
@@ -633,8 +911,8 @@ export default function ControlPage() {
                   type="url"
                   value={webhookUrl}
                   onChange={(e) => setWebhookUrl(e.target.value)}
-                  placeholder="https://your-whatsapp-webhook.example/hook"
-                  className="flex-1 rounded-xl border border-black/15 px-4 py-2.5 text-sm outline-none focus:border-[#0F1012]"
+                  placeholder="https://your-whatsapp-or-make-webhook.example/hook"
+                  className="flex-1 rounded-xl border border-black/15 px-4 py-2.5 text-sm outline-none"
                 />
                 <button className="rounded-full bg-[#0F1012] px-6 py-2.5 text-xs font-bold text-white">
                   Save Webhook URL
@@ -643,7 +921,7 @@ export default function ControlPage() {
 
               <div className="overflow-hidden rounded-[26px] bg-white shadow-sm">
                 <div className="border-b border-black/10 px-5 py-3.5 text-xs font-bold uppercase text-[#646B70]">
-                  Recent Webhook Events
+                  Live Webhook Delivery Log
                 </div>
                 <div className="divide-y divide-black/5 font-mono text-xs">
                   {webhooks.length === 0 ? (
@@ -668,6 +946,124 @@ export default function ControlPage() {
           )}
         </main>
       </div>
+
+      {/* ACCEPT & ASSIGN TIME SLOT MODAL */}
+      {acceptTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <div className="w-full max-w-lg rounded-[28px] bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between border-b border-black/10 pb-4">
+              <div>
+                <div className="text-xs font-bold text-[#646B70]">
+                  {acceptTarget.branch} · {acceptTarget.token_date}
+                </div>
+                <h3 className="mt-1 text-xl font-extrabold">
+                  Accept {acceptTarget.token_code} — {acceptTarget.patient_name}
+                </h3>
+              </div>
+              <button
+                onClick={() => setAcceptTarget(null)}
+                className="rounded-full p-1.5 hover:bg-neutral-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-5 space-y-4">
+              {/* Live Booked & Free Windows */}
+              <div className="rounded-2xl bg-[#F4F5F7] p-4 text-xs">
+                <div className="font-bold text-[#0F1012]">
+                  Doctor Schedule ({acceptTarget.doctor_name})
+                </div>
+                {slotsLoading ? (
+                  <p className="mt-2 text-[#646B70]">Loading free slots...</p>
+                ) : (
+                  <>
+                    <div className="mt-2 text-[#5A6266]">
+                      Clinic Hours: <strong>{slotsData?.hours?.label || '—'}</strong>
+                    </div>
+                    {slotsData?.booked?.length > 0 && (
+                      <div className="mt-3">
+                        <div className="font-semibold text-red-700">Already Booked:</div>
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {slotsData.booked.map((b: any) => (
+                            <span
+                              key={b.token_code}
+                              className="rounded-full bg-red-100 px-2.5 py-0.5 font-semibold text-red-800"
+                            >
+                              {format12h(b.start)}–{format12h(b.end)} ({b.token_code})
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    <div className="mt-3">
+                      <div className="font-semibold text-emerald-800">Free Windows:</div>
+                      {slotsData?.free_windows?.length > 0 ? (
+                        <div className="mt-1 flex flex-wrap gap-1.5">
+                          {slotsData.free_windows.map((fw: any, idx: number) => (
+                            <button
+                              type="button"
+                              key={idx}
+                              onClick={() => setAssignTime(fw.start)}
+                              className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-900 hover:bg-emerald-200"
+                            >
+                              {format12h(fw.start)}–{format12h(fw.end)}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="mt-1 font-semibold text-red-700">
+                          All clinic hours are fully booked on this date!
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <form onSubmit={confirmAccept} className="space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Arrival Time *</label>
+                    <input
+                      required
+                      type="time"
+                      value={assignTime}
+                      onChange={(e) => setAssignTime(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none focus:border-[#0F1012]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Est. Duration *</label>
+                    <select
+                      value={assignDur}
+                      onChange={(e) => setAssignDur(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm outline-none"
+                    >
+                      <option value="15">15 mins</option>
+                      <option value="30">30 mins</option>
+                      <option value="45">45 mins</option>
+                      <option value="60">60 mins (1 hr)</option>
+                      <option value="90">90 mins</option>
+                      <option value="120">120 mins (2 hrs)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {assignError && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800">
+                    {assignError}
+                  </div>
+                )}
+
+                <button className="w-full rounded-full bg-[#0F1012] py-3.5 text-sm font-bold text-white hover:bg-neutral-800">
+                  Accept &amp; Assign Time Slot
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

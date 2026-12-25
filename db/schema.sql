@@ -109,6 +109,10 @@ CREATE TABLE IF NOT EXISTS tokens (
   status           TEXT NOT NULL DEFAULT 'waiting'
                    CHECK (status IN ('waiting','in_chair','completed','no_show','cancelled')),
   notes            TEXT DEFAULT '',
+  assigned_time    TEXT DEFAULT '',
+  duration_min     INTEGER NOT NULL DEFAULT 30,
+  estimated_end_time TEXT DEFAULT '',
+  accepted_at      TEXT DEFAULT '',
   created_epoch_ms INTEGER NOT NULL,
   created_at       TEXT DEFAULT (datetime('now')),
   updated_at       TEXT DEFAULT (datetime('now')),
@@ -119,6 +123,7 @@ CREATE TABLE IF NOT EXISTS tokens (
 );
 
 CREATE INDEX IF NOT EXISTS idx_tokens_date_seq    ON tokens(token_date, seq_number);
+CREATE INDEX IF NOT EXISTS idx_tokens_branch_date ON tokens(branch, token_date, seq_number);
 CREATE INDEX IF NOT EXISTS idx_tokens_date_status ON tokens(token_date, status);
 CREATE INDEX IF NOT EXISTS idx_tokens_phone       ON tokens(patient_phone, token_date DESC);
 

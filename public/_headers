@@ -10,9 +10,5 @@
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
 
-/control.html
-  X-Robots-Tag: noindex, nofollow
-  Cache-Control: no-store
-
 /api/*
   Cache-Control: no-store

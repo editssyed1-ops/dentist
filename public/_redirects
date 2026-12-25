@@ -1,0 +1,7 @@
+/control /control.html 200
+/track /track.html 200
+/my-bookings /my-bookings.html 200
+/admin /404.html 404
+/admin/* /404.html 404
+/wp-admin /404.html 404
+/wp-login.php /404.html 404

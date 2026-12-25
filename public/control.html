@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DWA Lahore Control Panel</title>
+  <meta name="robots" content="noindex,nofollow" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Libre+Baskerville:wght@400;700&display=swap" rel="stylesheet" />
+</head>
+<body class="min-h-screen bg-[#F2EEE7] text-[#162225] font-['DM_Sans',sans-serif]">
+  <!-- Login Screen -->
+  <div id="loginGate" class="min-h-screen flex items-center justify-center p-4">
+    <form onsubmit="adminLogin(event)" class="bg-white rounded-xl border border-[#0E2A2F]/15 p-8 w-full max-w-sm space-y-4">
+      <h1 class="font-['Libre_Baskerville',serif] text-2xl font-bold text-[#0E2A2F]">DWA Staff Control</h1>
+      <p class="text-xs text-[#4D5E62]">Sign in with your Cloudflare <code>ADMIN_PASSWORD</code> environment variable.</p>
+      <input id="adminPw" required type="password" placeholder="Admin Password" class="w-full px-3.5 py-2.5 rounded-lg border text-sm" />
+      <button class="w-full py-3 rounded-lg bg-[#0E2A2F] text-[#F6F2EB] text-sm font-semibold">Sign In</button>
+      <p id="loginErr" class="text-xs text-rose-700"></p>
+    </form>
+  </div>
+
+  <!-- Authenticated Panel -->
+  <div id="panel" class="hidden min-h-screen flex">
+    <aside class="w-60 bg-[#0E2A2F] text-[#F6F2EB] p-4 flex flex-col justify-between shrink-0">
+      <div class="space-y-1">
+        <div class="px-3 py-3 font-bold text-sm border-b border-white/10 mb-3">DWA Lahore Control</div>
+        <button onclick="tab('queue')" class="w-full text-left px-3 py-2.5 rounded-lg text-sm hover:bg-white/10">Live Queue</button>
+        <button onclick="tab('doctors')" class="w-full text-left px-3 py-2.5 rounded-lg text-sm hover:bg-white/10">Doctors &amp; Staff</button>
+        <button onclick="tab('services')" class="w-full text-left px-3 py-2.5 rounded-lg text-sm hover:bg-white/10">Services Menu</button>
+        <button onclick="tab('patients')" class="w-full text-left px-3 py-2.5 rounded-lg text-sm hover:bg-white/10">Patient Accounts</button>
+        <button onclick="tab('settings')" class="w-full text-left px-3 py-2.5 rounded-lg text-sm hover:bg-white/10">Webhook &amp; Settings</button>
+      </div>
+      <div class="space-y-2">
+        <a href="/" class="block text-center px-3 py-2 rounded-lg border border-white/20 text-xs">View Website</a>
+        <button onclick="adminLogout()" class="w-full px-3 py-2 rounded-lg bg-rose-700/80 text-xs font-semibold">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="flex-1 p-6 max-w-6xl space-y-6 overflow-x-auto">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <h2 id="title" class="font-['Libre_Baskerville',serif] text-2xl font-bold text-[#0E2A2F]">Live Queue</h2>
+        <div class="flex gap-2">
+          <button onclick="callNext()" class="px-4 py-2 rounded-lg bg-[#0E2A2F] text-white text-xs font-semibold">Call Next</button>
+          <button onclick="loadAll()" class="px-4 py-2 rounded-lg border border-[#0E2A2F]/20 bg-white text-xs font-semibold">Refresh</button>
+        </div>
+      </div>
+
+      <section id="tab-queue" class="space-y-4">
+        <form onsubmit="addWalkIn(event)" class="bg-white p-4 rounded-xl border grid grid-cols-1 md:grid-cols-5 gap-3">
+          <input id="wiName" required placeholder="Walk-In Patient Name" class="px-3 py-2 rounded border text-sm" />
+          <input id="wiPhone" required placeholder="Phone (03XX-XXXXXXX)" class="px-3 py-2 rounded border text-sm" />
+          <select id="wiBranch" class="px-3 py-2 rounded border text-sm"><option>DHA Phase 5</option><option>Model Town</option></select>
+          <select id="wiDoctor" class="px-3 py-2 rounded border text-sm"></select>
+          <button class="px-4 py-2 rounded bg-[#C29B61] text-[#0E2A2F] text-xs font-bold">+ Walk-In Token</button>
+        </form>
+        <div class="bg-white rounded-xl border overflow-x-auto">
+          <table class="w-full text-left text-sm min-w-[700px]">
+            <thead class="bg-[#EAE2D4]/70 text-xs uppercase text-[#4D5E62]">
+              <tr><th class="p-3">Token</th><th class="p-3">Patient</th><th class="p-3">Doctor / Branch</th><th class="p-3">Source</th><th class="p-3">Status</th><th class="p-3 text-right">Actions</th></tr>
+            </thead>
+            <tbody id="queueBody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-doctors" class="hidden space-y-4">
+        <form onsubmit="addDoc(event)" class="bg-white p-4 rounded-xl border grid grid-cols-1 md:grid-cols-4 gap-3">
+          <input id="dName" required placeholder="Doctor Name" class="px-3 py-2 rounded border text-sm" />
+          <input id="dRole" required placeholder="Role Title" class="px-3 py-2 rounded border text-sm" />
+          <select id="dBranch" class="px-3 py-2 rounded border text-sm"><option>Both</option><option>DHA Phase 5</option><option>Model Town</option></select>
+          <button class="px-4 py-2 rounded bg-[#0E2A2F] text-white text-xs font-semibold">Add Doctor</button>
+        </form>
+        <div id="docsList" class="grid md:grid-cols-2 gap-3"></div>
+      </section>
+
+      <section id="tab-services" class="hidden space-y-4">
+        <form onsubmit="addSrv(event)" class="bg-white p-4 rounded-xl border grid grid-cols-1 md:grid-cols-5 gap-3">
+          <input id="sName" required placeholder="Service Name" class="px-3 py-2 rounded border text-sm" />
+          <input id="sCat" required placeholder="Category" class="px-3 py-2 rounded border text-sm" />
+          <input id="sDur" type="number" value="30" placeholder="Mins" class="px-3 py-2 rounded border text-sm" />
+          <input id="sFee" type="number" value="10000" placeholder="PKR" class="px-3 py-2 rounded border text-sm" />
+          <button class="px-4 py-2 rounded bg-[#0E2A2F] text-white text-xs font-semibold">Add Service</button>
+        </form>
+        <div id="srvsList" class="grid md:grid-cols-2 gap-3"></div>
+      </section>
+
+      <section id="tab-patients" class="hidden space-y-3"><div id="patsList" class="grid md:grid-cols-2 gap-3"></div></section>
+
+      <section id="tab-settings" class="hidden space-y-4">
+        <form onsubmit="saveWebhook(event)" class="bg-white p-5 rounded-xl border flex gap-3">
+          <input id="whUrl" type="url" placeholder="https://your-whatsapp-webhook.example/hook" class="flex-1 px-3 py-2 rounded border text-sm" />
+          <button class="px-5 py-2 rounded bg-[#0E2A2F] text-white text-xs font-semibold">Save Webhook</button>
+        </form>
+        <div id="whLog" class="bg-white rounded-xl border divide-y text-xs font-mono"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    async function checkAuth() {
+      const r = await fetch('/api/control/me');
+      if (r.ok) {
+        document.getElementById('loginGate').classList.add('hidden');
+        document.getElementById('panel').classList.remove('hidden');
+        loadAll();
+      }
+    }
+    async function adminLogin(e) {
+      e.preventDefault();
+      const r = await fetch('/api/control/login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: document.getElementById('adminPw').value }) });
+      const d = await r.json();
+      if (!r.ok) { document.getElementById('loginErr').textContent = d.error || 'Failed'; return; }
+      checkAuth();
+    }
+    async function adminLogout() { await fetch('/api/control/logout', { method: 'POST' }); location.reload(); }
+    function tab(name) {
+      ['queue','doctors','services','patients','settings'].forEach(t => document.getElementById('tab-'+t).classList.toggle('hidden', t !== name));
+      document.getElementById('title').textContent = name.charAt(0).toUpperCase() + name.slice(1);
+    }
+    async function loadAll() {
+      const [q, docs, srvs, pats, sets] = await Promise.all([
+        fetch('/api/control/queue').then(r => r.json()),
+        fetch('/api/control/doctors').then(r => r.json()),
+        fetch('/api/control/services').then(r => r.json()),
+        fetch('/api/control/patients').then(r => r.json()),
+        fetch('/api/control/settings').then(r => r.json()),
+      ]);
+      document.getElementById('wiDoctor').innerHTML = (docs.doctors||[]).filter(x=>x.active).map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+      document.getElementById('queueBody').innerHTML = (q.tokens||[]).map(t => `
+        <tr>
+          <td class="p-3 font-semibold">${t.token_code}</td>
+          <td class="p-3">${t.patient_name}<div class="text-xs text-[#4D5E62]">${t.patient_phone}</div></td>
+          <td class="p-3 text-xs">${t.doctor_name}<div class="text-[#4D5E62]">${t.branch}</div></td>
+          <td class="p-3 text-xs">${t.source}</td>
+          <td class="p-3 text-xs font-semibold">${t.status}</td>
+          <td class="p-3 text-right space-x-1">
+            <button onclick="setStat(${t.id},'in_chair')" class="px-2 py-1 bg-[#0E2A2F] text-white rounded text-xs">Call</button>
+            <button onclick="setStat(${t.id},'completed')" class="px-2 py-1 bg-emerald-700 text-white rounded text-xs">Done</button>
+            <button onclick="delTok(${t.id})" class="px-2 py-1 text-rose-700 text-xs">Del</button>
+          </td>
+        </tr>`).join('') || '<tr><td colspan="6" class="p-6 text-center text-xs text-[#4D5E62]">No tokens today yet.</td></tr>';
+      document.getElementById('docsList').innerHTML = (docs.doctors||[]).map(d => `<div class="bg-white p-4 rounded-xl border flex justify-between items-center"><div><div class="font-semibold text-sm">${d.name}</div><div class="text-xs text-[#4D5E62]">${d.role_title} · ${d.branch}</div></div><button onclick="toggleDoc(${d.id})" class="px-3 py-1 rounded text-xs font-semibold ${d.active?'bg-emerald-100 text-emerald-800':'bg-rose-100 text-rose-800'}">${d.active?'On Duty':'Off'}</button></div>`).join('');
+      document.getElementById('srvsList').innerHTML = (srvs.services||[]).map(s => `<div class="bg-white p-4 rounded-xl border flex justify-between items-center"><div><div class="font-semibold text-sm">${s.name}</div><div class="text-xs text-[#4D5E62]">${s.category} · ${s.duration_min}m · PKR ${s.price_pkr}</div></div><button onclick="delSrv(${s.id})" class="text-xs text-rose-700">Remove</button></div>`).join('');
+      document.getElementById('patsList').innerHTML = (pats.patients||[]).map(p => `<div class="bg-white p-4 rounded-xl border"><div class="font-semibold text-sm">${p.full_name}</div><div class="text-xs text-[#4D5E62]">${p.phone} · Visits: ${p.visit_count} · ${p.is_registered?'Registered':'Guest'}</div></div>`).join('');
+      document.getElementById('whUrl').value = sets.settings?.webhook_url || '';
+      document.getElementById('whLog').innerHTML = (sets.webhook_events||[]).map(w => `<div class="p-3">${w.created_at} [${w.event_type}] ${w.token_code} (HTTP ${w.http_status})</div>`).join('') || '<div class="p-4 text-[#4D5E62]">No webhook events logged yet.</div>';
+    }
+    async function addWalkIn(e) { e.preventDefault(); await fetch('/api/control/queue', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'walk_in', name:wiName.value, phone:wiPhone.value, branch:wiBranch.value, doctor_id:wiDoctor.value }) }); e.target.reset(); loadAll(); }
+    async function setStat(id, status) { await fetch('/api/control/queue', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'status', id, status }) }); loadAll(); }
+    async function delTok(id) { await fetch('/api/control/queue', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'delete', id }) }); loadAll(); }
+    async function callNext() { await fetch('/api/control/queue', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'call_next' }) }); loadAll(); }
+    async function addDoc(e) { e.preventDefault(); await fetch('/api/control/doctors', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ name:dName.value, role_title:dRole.value, branch:dBranch.value }) }); e.target.reset(); loadAll(); }
+    async function toggleDoc(id) { await fetch('/api/control/doctors', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'toggle', id }) }); loadAll(); }
+    async function addSrv(e) { e.preventDefault(); await fetch('/api/control/services', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ name:sName.value, category:sCat.value, duration_min:sDur.value, price_pkr:sFee.value }) }); e.target.reset(); loadAll(); }
+    async function delSrv(id) { await fetch('/api/control/services', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ action:'delete', id }) }); loadAll(); }
+    async function saveWebhook(e) { e.preventDefault(); await fetch('/api/control/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ settings:{ webhook_url:whUrl.value } }) }); loadAll(); }
+    checkAuth();
+  </script>
+</body>
+</html>

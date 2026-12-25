@@ -8,9 +8,13 @@
     color: #0F1012;
     font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
+    overflow-x: clip;
+    width: 100%;
   }
   body {
-    overflow-x: hidden;
+    overflow-x: clip;
+    width: 100%;
+    margin: 0;
     background: #ECEEF0;
   }
 }
@@ -58,7 +62,7 @@
 }
 
 @keyframes heroLeftIn {
-  from { opacity: 0; transform: translateX(-44px); }
+  from { opacity: 0; transform: translate3d(-32px, 0, 0); }
   to { opacity: 1; transform: translateX(0); }
 }
 .animate-hero-left {
@@ -66,7 +70,7 @@
 }
 
 @keyframes heroRightIn {
-  from { opacity: 0; transform: translateX(48px) scale(0.96); }
+  from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.98); }
   to { opacity: 1; transform: translateX(0) scale(1); }
 }
 .animate-hero-right {

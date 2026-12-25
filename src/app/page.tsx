@@ -191,6 +191,7 @@ export default function HomePage() {
   const [doctors, setDoctors] = useState<Doctor[]>(FALLBACK_DOCTORS);
   const [services, setServices] = useState<Service[]>(FALLBACK_SERVICES);
   const [queue, setQueue] = useState<QueueSummary | null>(null);
+  const [siteSettings, setSiteSettings] = useState<Record<string, string>>({});
   const [mobileMenu, setMobileMenu] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
 
@@ -224,6 +225,7 @@ export default function HomePage() {
           setSelectedServiceId(String(data.services[0].id));
         }
         if (data.queue) setQueue(data.queue);
+        if (data.settings && typeof data.settings === 'object') setSiteSettings(data.settings);
       })
       .catch(() => {});
     return () => {
@@ -359,7 +361,7 @@ export default function HomePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#ECEEF0] text-[#0F1012]">
+    <div className="min-h-screen w-full overflow-x-clip bg-[#ECEEF0] text-[#0F1012]">
       {/* Fixed monochrome scroll progress indicator */}
       <div className="fixed left-0 top-0 z-50 h-1 w-full bg-transparent pointer-events-none">
         <div
@@ -769,7 +771,7 @@ export default function HomePage() {
               >
                 <div className="overflow-hidden">
                   <img
-                    src={st.image}
+                    src={siteSettings[`img_step_${idx + 1}`] || st.image}
                     alt={st.title}
                     className="h-56 w-full object-cover transition duration-500 group-hover:scale-105"
                   />
@@ -815,7 +817,7 @@ export default function HomePage() {
               >
                 <div className="overflow-hidden">
                   <img
-                    src={s.image}
+                    src={siteSettings[`img_smile_${idx + 1}`] || s.image}
                     alt={s.label}
                     className="h-64 w-full object-cover transition duration-500 group-hover:scale-105"
                   />
@@ -834,7 +836,7 @@ export default function HomePage() {
               <div key={rev.name} data-anim="flip-up" className={`d-${idx + 1} rounded-[24px] bg-white p-6 text-[#0F1012]`}>
                 <div className="flex items-center gap-3">
                   <img
-                    src={rev.avatar}
+                    src={siteSettings[`img_smile_${idx + 1}`] || rev.avatar}
                     alt={rev.name}
                     className="h-11 w-11 rounded-full object-cover"
                   />
@@ -934,7 +936,7 @@ export default function HomePage() {
           <div className="grid items-stretch gap-10 lg:grid-cols-12">
             <div data-anim="curtain" className="overflow-hidden rounded-[24px] bg-[#ECEEF0] lg:col-span-5">
               <img
-                src="/images/hero-clinic.jpg"
+                src={siteSettings.img_clinic_branch || '/images/hero-clinic.jpg'}
                 alt="DWA Lahore clinic interior"
                 className="h-[340px] w-full object-cover lg:h-full"
               />

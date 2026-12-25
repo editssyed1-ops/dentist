@@ -17,13 +17,14 @@ import {
   ShieldCheck,
   Stethoscope,
   Trash2,
+  Upload,
   UserPlus,
   Users,
   Webhook,
   X,
 } from 'lucide-react';
 
-type Tab = 'queue' | 'walk_in' | 'doctors' | 'services' | 'patients' | 'settings';
+type Tab = 'queue' | 'walk_in' | 'doctors' | 'services' | 'media' | 'patients' | 'settings';
 type BranchFilter = 'All' | 'DHA Phase 5' | 'Model Town';
 
 function format12h(hhmm?: string) {
@@ -52,6 +53,9 @@ export default function ControlPage() {
   const [patients, setPatients] = useState<any[]>([]);
   const [webhooks, setWebhooks] = useState<any[]>([]);
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [siteSettings, setSiteSettings] = useState<Record<string, string>>({});
+  const [cloudStatus, setCloudStatus] = useState<{ configured: boolean; cloud_name: string | null } | null>(null);
+  const [uploadingKey, setUploadingKey] = useState<string>('');
 
   // Accept & Assign Time Modal state
   const [acceptTarget, setAcceptTarget] = useState<any>(null);
@@ -73,6 +77,7 @@ export default function ControlPage() {
   const [dName, setDName] = useState('');
   const [dRole, setDRole] = useState('');
   const [dBranch, setDBranch] = useState('Both');
+  const [dImg, setDImg] = useState('');
   const [sName, setSName] = useState('');
   const [sCat, setSCat] = useState('');
   const [sDur, setSDur] = useState('30');
@@ -103,12 +108,13 @@ export default function ControlPage() {
           branchFilter === 'All'
             ? '/api/control/queue'
             : `/api/control/queue?branch=${encodeURIComponent(branchFilter)}`;
-        const [q, d, s, p, st] = await Promise.all([
+        const [q, d, s, p, st, cl] = await Promise.all([
           fetch(qUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/doctors', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/services', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/patients', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/settings', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+          fetch('/api/control/upload', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         setTokens(q.tokens || []);
         setDoctors(d.doctors || []);
@@ -116,6 +122,8 @@ export default function ControlPage() {
         setPatients(p.patients || []);
         setWebhooks(st.webhook_events || []);
         setWebhookUrl(st.settings?.webhook_url || '');
+        if (st.settings && typeof st.settings === 'object') setSiteSettings(st.settings);
+        if (cl) setCloudStatus(cl);
         if (!wiDoc && d.doctors?.[0]) setWiDoc(String(d.doctors[0].id));
         if (!wiSvc && s.services?.[0]) setWiSvc(String(s.services[0].id));
       } finally {
@@ -203,6 +211,28 @@ export default function ControlPage() {
     await loadAll(true);
     if (successMsg) notify(successMsg);
     return { ok: true, data: d };
+  }
+
+  async function uploadToCloudinary(file: File | undefined | null, key: string, folder = 'dwa-lahore') {
+    if (!file) return null;
+    setUploadingKey(key);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('folder', folder);
+      const r = await fetch('/api/control/upload', { method: 'POST', body: fd });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.url) {
+        notify(d.error || 'Cloudinary upload failed');
+        return null;
+      }
+      return String(d.url);
+    } catch {
+      notify('Upload failed. Check your connection.');
+      return null;
+    } finally {
+      setUploadingKey('');
+    }
   }
 
   // Open Accept & Assign Time Modal + load live free/booked slots
@@ -339,6 +369,7 @@ export default function ControlPage() {
     { id: 'walk_in', label: 'Walk-In Desk', icon: <UserPlus className="h-4 w-4" /> },
     { id: 'doctors', label: 'Doctors', icon: <Stethoscope className="h-4 w-4" /> },
     { id: 'services', label: 'Services', icon: <ShieldCheck className="h-4 w-4" /> },
+    { id: 'media', label: 'Media & Cards', icon: <ImageIcon className="h-4 w-4" /> },
     { id: 'patients', label: 'Patients', icon: <Users className="h-4 w-4" /> },
     { id: 'settings', label: 'Webhooks', icon: <Webhook className="h-4 w-4" /> },
   ];
@@ -418,6 +449,8 @@ export default function ControlPage() {
                   ? 'Live Token Queue'
                   : tab === 'walk_in'
                   ? 'Walk-In Priority Desk'
+                  : tab === 'media'
+                  ? 'Media & Site Cards'
                   : tab.charAt(0).toUpperCase() + tab.slice(1)}
               </h2>
             </div>
@@ -708,62 +741,130 @@ export default function ControlPage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  post('/api/control/doctors', { name: dName, role_title: dRole, branch: dBranch }, 'Doctor added!');
+                  post(
+                    '/api/control/doctors',
+                    {
+                      name: dName,
+                      role_title: dRole,
+                      branch: dBranch,
+                      image_url: dImg.trim() || '/images/dr-saad.jpg',
+                    },
+                    'Doctor added!'
+                  );
                   setDName('');
                   setDRole('');
+                  setDImg('');
                 }}
-                className="grid gap-3 rounded-[26px] bg-white p-5 shadow-sm md:grid-cols-4"
+                className="space-y-3 rounded-[26px] bg-white p-5 shadow-sm"
               >
-                <input
-                  required
-                  value={dName}
-                  onChange={(e) => setDName(e.target.value)}
-                  placeholder="Doctor Name"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
-                />
-                <input
-                  required
-                  value={dRole}
-                  onChange={(e) => setDRole(e.target.value)}
-                  placeholder="Role Title"
-                  className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
-                />
-                <select
-                  value={dBranch}
-                  onChange={(e) => setDBranch(e.target.value)}
-                  className="rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm outline-none"
-                >
-                  <option>Both</option>
-                  <option>DHA Phase 5</option>
-                  <option>Model Town</option>
-                </select>
-                <button className="rounded-full bg-[#0F1012] px-4 py-2.5 text-xs font-bold text-white">
-                  + Add Doctor
-                </button>
+                <div className="grid gap-3 md:grid-cols-3">
+                  <input
+                    required
+                    value={dName}
+                    onChange={(e) => setDName(e.target.value)}
+                    placeholder="Doctor Name *"
+                    className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
+                  />
+                  <input
+                    required
+                    value={dRole}
+                    onChange={(e) => setDRole(e.target.value)}
+                    placeholder="Role Title *"
+                    className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
+                  />
+                  <select
+                    value={dBranch}
+                    onChange={(e) => setDBranch(e.target.value)}
+                    className="rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm outline-none"
+                  >
+                    <option>Both</option>
+                    <option>DHA Phase 5</option>
+                    <option>Model Town</option>
+                  </select>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-black/20 bg-[#F7F8F9] px-4 py-2 text-xs font-bold text-[#0F1012] hover:bg-black/5">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingKey === 'new-doctor' ? 'Uploading...' : 'Upload Photo to Cloudinary'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={uploadingKey === 'new-doctor'}
+                      onChange={async (e) => {
+                        const url = await uploadToCloudinary(e.target.files?.[0], 'new-doctor', 'dwa-lahore/doctors');
+                        if (url) {
+                          setDImg(url);
+                          notify('Photo uploaded to Cloudinary!');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {dImg && (
+                    <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
+                      <img src={dImg} alt="Preview" className="h-9 w-9 rounded-full object-cover" />
+                      Uploaded
+                    </div>
+                  )}
+                  <button className="ml-auto rounded-full bg-[#0F1012] px-6 py-2.5 text-xs font-bold text-white">
+                    + Add Doctor
+                  </button>
+                </div>
               </form>
 
               <div className="grid gap-4 md:grid-cols-2">
                 {doctors.map((d) => (
                   <div
                     key={d.id}
-                    className="flex items-center justify-between rounded-[24px] bg-white p-5 shadow-sm"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-white p-5 shadow-sm"
                   >
-                    <div>
-                      <div className="font-bold">{d.name}</div>
-                      <div className="text-xs text-[#646B70]">
-                        {d.role_title} · {d.branch}
+                    <div className="flex items-center gap-3.5">
+                      <img
+                        src={d.image_url || '/images/dr-saad.jpg'}
+                        alt={d.name}
+                        className="h-14 w-14 rounded-2xl object-cover"
+                      />
+                      <div>
+                        <div className="font-bold">{d.name}</div>
+                        <div className="text-xs text-[#646B70]">
+                          {d.role_title} · {d.branch}
+                        </div>
                       </div>
                     </div>
-                    <button
-                      onClick={() => post('/api/control/doctors', { action: 'toggle', id: d.id }, 'Duty updated')}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
-                        d.active
-                          ? 'bg-[#0F1012] text-white'
-                          : 'border border-black/20 bg-white text-[#646B70]'
-                      }`}
-                    >
-                      {d.active ? 'On Duty' : 'Off Duty'}
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-black/15 bg-[#F7F8F9] px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-black/5">
+                        <Upload className="h-3 w-3" />
+                        {uploadingKey === `doc-${d.id}` ? 'Uploading...' : 'Change Photo'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingKey === `doc-${d.id}`}
+                          onChange={async (e) => {
+                            const url = await uploadToCloudinary(e.target.files?.[0], `doc-${d.id}`, 'dwa-lahore/doctors');
+                            if (url) {
+                              await post(
+                                '/api/control/doctors',
+                                { action: 'update_image', id: d.id, image_url: url },
+                                `${d.name} photo saved to Cloudinary!`
+                              );
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <button
+                        onClick={() => post('/api/control/doctors', { action: 'toggle', id: d.id }, 'Duty updated')}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                          d.active
+                            ? 'bg-[#0F1012] text-white'
+                            : 'border border-black/20 bg-white text-[#646B70]'
+                        }`}
+                      >
+                        {d.active ? 'On Duty' : 'Off Duty'}
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -823,17 +924,36 @@ export default function ControlPage() {
                     className="rounded-xl border border-black/15 px-3.5 py-2.5 text-sm outline-none"
                   />
                 </div>
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <div className="relative flex-1">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-black/20 bg-[#F7F8F9] px-4 py-2.5 text-xs font-bold text-[#0F1012] hover:bg-black/5">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingKey === 'new-service' ? 'Uploading...' : 'Upload Image to Cloudinary'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={uploadingKey === 'new-service'}
+                      onChange={async (e) => {
+                        const url = await uploadToCloudinary(e.target.files?.[0], 'new-service', 'dwa-lahore/services');
+                        if (url) {
+                          setSImg(url);
+                          notify('Image uploaded to Cloudinary!');
+                        }
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <div className="relative min-w-[220px] flex-1">
                     <ImageIcon className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#646B70]" />
                     <input
                       type="url"
                       value={sImg}
                       onChange={(e) => setSImg(e.target.value)}
-                      placeholder="Image URL (paste Cloudinary link, e.g. https://res.cloudinary.com/...)"
+                      placeholder="Auto-filled after upload (or paste URL)"
                       className="w-full rounded-xl border border-black/15 py-2.5 pl-10 pr-3.5 text-sm outline-none"
                     />
                   </div>
+                  {sImg && <img src={sImg} alt="Preview" className="h-10 w-10 rounded-xl object-cover" />}
                   <button className="rounded-full bg-[#0F1012] px-6 py-2.5 text-xs font-bold text-white">
                     + Add Service
                   </button>
@@ -860,14 +980,119 @@ export default function ControlPage() {
                         </div>
                       </div>
                     </div>
-                    <button
-                      onClick={() => post('/api/control/services', { action: 'delete', id: s.id }, 'Service removed')}
-                      className="rounded-full border border-black/15 px-3 py-1.5 text-xs font-bold text-neutral-600 hover:border-red-300 hover:text-red-700"
-                    >
-                      Remove
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-black/15 bg-[#F7F8F9] px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-black/5">
+                        <Upload className="h-3 w-3" />
+                        {uploadingKey === `svc-${s.id}` ? 'Uploading...' : 'Change Image'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingKey === `svc-${s.id}`}
+                          onChange={async (e) => {
+                            const url = await uploadToCloudinary(e.target.files?.[0], `svc-${s.id}`, 'dwa-lahore/services');
+                            if (url) {
+                              await post(
+                                '/api/control/services',
+                                { action: 'update_image', id: s.id, image_url: url },
+                                `${s.name} image saved to Cloudinary!`
+                              );
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <button
+                        onClick={() => post('/api/control/services', { action: 'delete', id: s.id }, 'Service removed')}
+                        className="rounded-full border border-black/15 px-3 py-1.5 text-xs font-bold text-neutral-600 hover:border-red-300 hover:text-red-700"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: MEDIA & SITE CARDS (Direct Cloudinary Upload) */}
+          {tab === 'media' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[26px] bg-white p-5 shadow-sm">
+                <div>
+                  <div className="text-sm font-extrabold">Automatic Cloudinary Media Manager</div>
+                  <p className="mt-1 text-xs text-[#646B70]">
+                    Select any image below to upload directly to Cloudinary and update the live site automatically. The Hero 3D tooth artwork stays protected.
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                    cloudStatus?.configured
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {cloudStatus?.configured
+                    ? `Cloudinary Connected (${cloudStatus.cloud_name})`
+                    : 'Add Cloudinary Env Vars in Cloudflare'}
+                </span>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {[
+                  { key: 'img_step_1', label: 'Process Step 1 Card', fallback: '/images/step-book.jpg', folder: 'dwa-lahore/steps' },
+                  { key: 'img_step_2', label: 'Process Step 2 Card', fallback: '/images/step-plan.jpg', folder: 'dwa-lahore/steps' },
+                  { key: 'img_step_3', label: 'Process Step 3 Card', fallback: '/images/step-care.jpg', folder: 'dwa-lahore/steps' },
+                  { key: 'img_smile_1', label: 'Smile Card 1 (Kubra Review)', fallback: '/images/smile-1.jpg', folder: 'dwa-lahore/smiles' },
+                  { key: 'img_smile_2', label: 'Smile Card 2 (Gohar Review)', fallback: '/images/smile-2.jpg', folder: 'dwa-lahore/smiles' },
+                  { key: 'img_smile_3', label: 'Smile Card 3 (Merub Review)', fallback: '/images/smile-3.jpg', folder: 'dwa-lahore/smiles' },
+                  { key: 'img_clinic_branch', label: 'Booking Section Clinic Photo', fallback: '/images/hero-clinic.jpg', folder: 'dwa-lahore/clinic' },
+                ].map((slot) => {
+                  const currentUrl = siteSettings[slot.key] || slot.fallback;
+                  const isCloud = currentUrl.includes('res.cloudinary.com');
+                  return (
+                    <div key={slot.key} className="overflow-hidden rounded-[24px] bg-white shadow-sm">
+                      <img
+                        src={currentUrl}
+                        alt={slot.label}
+                        className="h-44 w-full object-cover"
+                      />
+                      <div className="space-y-3 p-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-sm font-bold">{slot.label}</div>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              isCloud ? 'bg-emerald-100 text-emerald-800' : 'bg-neutral-100 text-neutral-600'
+                            }`}
+                          >
+                            {isCloud ? 'Cloudinary' : 'Default'}
+                          </span>
+                        </div>
+                        <label className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#0F1012] px-4 py-2.5 text-xs font-bold text-white hover:bg-neutral-800">
+                          <Upload className="h-3.5 w-3.5" />
+                          {uploadingKey === slot.key ? 'Uploading to Cloudinary...' : 'Upload & Replace'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={uploadingKey === slot.key}
+                            onChange={async (e) => {
+                              const url = await uploadToCloudinary(e.target.files?.[0], slot.key, slot.folder);
+                              if (url) {
+                                await post(
+                                  '/api/control/settings',
+                                  { settings: { [slot.key]: url } },
+                                  `${slot.label} saved to Cloudinary!`
+                                );
+                              }
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

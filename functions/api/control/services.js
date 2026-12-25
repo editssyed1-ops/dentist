@@ -13,6 +13,12 @@ export async function onRequestPost({ request, env }) {
     await env.DB.prepare(`UPDATE services SET active = CASE WHEN active=1 THEN 0 ELSE 1 END WHERE id = ?1`).bind(Number(b.id)).run();
     return jsonResponse({ ok: true });
   }
+  if (b.action === 'update_image' && b.id && b.image_url) {
+    const imgUrl = String(b.image_url).trim();
+    if (!imgUrl) return jsonResponse({ error: 'Image URL is required.' }, 400);
+    await env.DB.prepare(`UPDATE services SET image_url = ?1 WHERE id = ?2`).bind(imgUrl, Number(b.id)).run();
+    return jsonResponse({ ok: true, image_url: imgUrl });
+  }
   if (b.action === 'delete' && b.id) {
     await env.DB.prepare(`DELETE FROM services WHERE id = ?1`).bind(Number(b.id)).run();
     return jsonResponse({ ok: true });

@@ -1,6 +1,9 @@
 import { jsonResponse, normalizePkPhone } from '../../_lib/security.js';
 
 export async function onRequestGet({ request, env }) {
+  if (!env.DB) {
+    return jsonResponse({ error: 'D1 database binding (DB) is not configured.' }, 500);
+  }
   const url = new URL(request.url);
   const q = String(url.searchParams.get('q') || '').trim();
   if (!q) return jsonResponse({ error: 'Enter a token number or phone number.' }, 400);
@@ -14,10 +17,19 @@ export async function onRequestGet({ request, env }) {
 
   if (!row) return jsonResponse({ found: false, message: 'No matching token found.' }, 404);
 
-  const aheadRow = await env.DB.prepare(
-    `SELECT COUNT(*) AS cnt FROM tokens
-     WHERE token_date = ?1 AND seq_number < ?2 AND status IN ('waiting', 'in_chair')`
-  ).bind(row.token_date, row.seq_number).first();
+  const [aheadRow, inChairRow, avgRow] = await Promise.all([
+    env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM tokens
+       WHERE token_date = ?1 AND seq_number < ?2 AND status IN ('waiting', 'in_chair')`
+    ).bind(row.token_date, row.seq_number).first(),
+    env.DB.prepare(
+      `SELECT token_code FROM tokens WHERE token_date = ?1 AND status = 'in_chair' ORDER BY seq_number ASC LIMIT 1`
+    ).bind(row.token_date).first(),
+    env.DB.prepare(`SELECT value FROM settings WHERE key = 'avg_consult_mins'`).first(),
+  ]);
+
+  const aheadCount = Number(aheadRow?.cnt || 0);
+  const avgMins = Number(avgRow?.value || 15) || 15;
 
   return jsonResponse({
     found: true,
@@ -30,7 +42,9 @@ export async function onRequestGet({ request, env }) {
       branch: row.branch,
       source: row.source,
       status: row.status,
-      ahead_count: Number(aheadRow?.cnt || 0),
+      ahead_count: aheadCount,
+      now_serving: inChairRow?.token_code || null,
+      estimated_wait_min: row.status === 'waiting' ? aheadCount * avgMins : 0,
     },
   });
 }

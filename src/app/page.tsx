@@ -239,26 +239,49 @@ export default function HomePage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Distinct directional & kinetic scroll animations for every section & card
+  // Bulletproof directional scroll animations (IntersectionObserver + scroll check fallback)
   useEffect(() => {
     const els = Array.from(document.querySelectorAll('[data-anim]'));
-    if (!('IntersectionObserver' in window)) {
+    const revealVisible = () => {
+      const vh = window.innerHeight || 900;
+      els.forEach((el) => {
+        if (el.classList.contains('in-view')) return;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= vh * 0.96 && rect.bottom >= -120) {
+          el.classList.add('in-view');
+        }
+      });
+    };
+
+    let io: IntersectionObserver | null = null;
+    if ('IntersectionObserver' in window) {
+      io = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('in-view');
+              io?.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.01, rootMargin: '80px 0px 80px 0px' }
+      );
+      els.forEach((el) => io!.observe(el));
+    } else {
       els.forEach((el) => el.classList.add('in-view'));
-      return;
     }
-    const io = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('in-view');
-            io.unobserve(entry.target);
-          }
-        });
-      },
-      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
-    );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
+
+    window.addEventListener('scroll', revealVisible, { passive: true });
+    window.addEventListener('resize', revealVisible, { passive: true });
+    revealVisible();
+    const timer = window.setTimeout(revealVisible, 350);
+
+    return () => {
+      io?.disconnect();
+      window.removeEventListener('scroll', revealVisible);
+      window.removeEventListener('resize', revealVisible);
+      window.clearTimeout(timer);
+    };
   }, [services.length, doctors.length]);
 
   const jumpToBook = (opts?: { serviceId?: number; doctorId?: number; branch?: string }) => {
@@ -446,20 +469,15 @@ export default function HomePage() {
           {/* Hero Content */}
           <div className="relative z-10 grid min-h-[560px] items-center gap-10 px-6 pb-16 pt-12 sm:min-h-[640px] sm:px-10 lg:grid-cols-12 lg:pb-20 lg:pt-14">
             <div className="animate-hero-left lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
-                <span className="h-2 w-2 rounded-full bg-white" />
-                {queue?.now_serving
-                  ? `Now Serving ${queue.now_serving} · ${queue.waiting_count} waiting`
-                  : 'Live Online Tokens · DHA Phase 5 & Model Town'}
-              </div>
-
-              <h1 className="mt-6 text-5xl font-extrabold leading-[1.03] tracking-tight text-white sm:text-6xl lg:text-[68px]">
+              <h1 className="text-5xl font-extrabold leading-[1.03] tracking-tight sm:text-6xl lg:text-[72px]">
+                <span className="hero-shimmer-text">
                 Restore
                 <br />
                 Your True
                 <br />
                 <span className="inline-flex flex-wrap items-center gap-3">
                   Smile
+                </span>{' '}
                   <span className="inline-flex items-center -space-x-2.5 align-middle">
                     <img
                       src="/images/dr-saad.jpg"

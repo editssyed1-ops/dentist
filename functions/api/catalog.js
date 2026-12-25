@@ -1,23 +1,50 @@
 import { jsonResponse, getPktDateString, formatTokenCode } from '../_lib/security.js';
 
 export async function onRequestGet({ env }) {
-  const [doctorsRes, servicesRes, settingsRes] = await Promise.all([
-    env.DB.prepare(`SELECT id, name, role_title, qualifications, bio, branch, image_url FROM doctors WHERE active = 1 ORDER BY sort_order, id`).all(),
-    env.DB.prepare(`SELECT id, name, category, watermark_text, accent_bg, description, duration_min, price_pkr, image_url FROM services WHERE active = 1 ORDER BY sort_order, id`).all(),
+  if (!env.DB) {
+    return jsonResponse({ error: 'D1 database binding (DB) is not configured.' }, 500);
+  }
+  const today = getPktDateString();
+
+  const [doctorsRes, servicesRes, settingsRes, queueStatsRes, inChairRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id, name, role_title, qualifications, bio, branch, image_url FROM doctors WHERE active = 1 ORDER BY sort_order, id`
+    ).all(),
+    env.DB.prepare(
+      `SELECT id, name, category, watermark_text, accent_bg, description, duration_min, price_pkr, image_url FROM services WHERE active = 1 ORDER BY sort_order, id`
+    ).all(),
     env.DB.prepare(`SELECT key, value FROM settings`).all(),
+    env.DB.prepare(
+      `SELECT
+         COALESCE(MAX(seq_number), 0) AS max_seq,
+         SUM(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END) AS waiting_count,
+         SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_today
+       FROM tokens WHERE token_date = ?1`
+    ).bind(today).first(),
+    env.DB.prepare(
+      `SELECT token_code FROM tokens WHERE token_date = ?1 AND status = 'in_chair' ORDER BY seq_number ASC LIMIT 1`
+    ).bind(today).first(),
   ]);
 
   const settings = {};
-  (settingsRes.results || []).forEach((r) => { settings[r.key] = r.value; });
+  (settingsRes.results || []).forEach((r) => {
+    settings[r.key] = r.value;
+  });
   delete settings.webhook_url; // Never expose private webhook URL publicly
 
-  const today = getPktDateString();
-  const maxRow = await env.DB.prepare(`SELECT COALESCE(MAX(seq_number), 0) AS max_seq FROM tokens WHERE token_date = ?1`).bind(today).first();
-  const nextToken = formatTokenCode(today, Number(maxRow?.max_seq || 0) + 1);
+  const maxSeq = Number(queueStatsRes?.max_seq || 0);
+  const nextToken = formatTokenCode(today, maxSeq + 1);
+  const avgWaitMin = Number(settings.avg_consult_mins || 15) || 15;
 
   return jsonResponse({
     today,
     next_token: nextToken,
+    queue: {
+      now_serving: inChairRes?.token_code || null,
+      waiting_count: Number(queueStatsRes?.waiting_count || 0),
+      completed_today: Number(queueStatsRes?.completed_today || 0),
+      avg_wait_min: avgWaitMin,
+    },
     doctors: doctorsRes.results || [],
     services: servicesRes.results || [],
     settings,

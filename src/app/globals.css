@@ -15,6 +15,30 @@
   }
 }
 
+/* Moving white / ice-blue / silver shimmer gradient for Hero heading */
+@keyframes shimmerFlow {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+.hero-shimmer-text {
+  background: linear-gradient(
+    115deg,
+    #ffffff 0%,
+    #dbeafe 22%,
+    #93c5fd 40%,
+    #1e293b 52%,
+    #e2e8f0 68%,
+    #ffffff 85%,
+    #bfdbfe 100%
+  );
+  background-size: 260% 260%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmerFlow 6.5s ease-in-out infinite;
+}
+
 /* Rotating circular consultation badge */
 @keyframes spinSlow {
   from { transform: rotate(0deg); }
@@ -27,122 +51,89 @@
 /* Subtle floating hero tooth artwork */
 @keyframes heroFloat {
   0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-10px) scale(1.015); }
+  50% { transform: translateY(-9px) scale(1.015); }
 }
 .animate-hero-float {
   animation: heroFloat 6.5s ease-in-out infinite;
 }
 
 @keyframes heroLeftIn {
-  from { opacity: 0; transform: translateX(-48px); }
+  from { opacity: 0; transform: translateX(-44px); }
   to { opacity: 1; transform: translateX(0); }
 }
 .animate-hero-left {
-  animation: heroLeftIn 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: heroLeftIn 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes heroRightIn {
-  from { opacity: 0; transform: translateX(52px) scale(0.96); }
+  from { opacity: 0; transform: translateX(48px) scale(0.96); }
   to { opacity: 1; transform: translateX(0) scale(1); }
 }
 .animate-hero-right {
-  animation: heroRightIn 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: heroRightIn 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* =========================================================
-   DISTINCT DIRECTIONAL & KINETIC SCROLL ANIMATIONS
-   Every section & card gets its own unmistakable entrance!
+   BULLETPROOF DIRECTIONAL & 3D SCROLL ANIMATIONS
+   Pure GPU transform (no clip-path IntersectionObserver bugs!)
    ========================================================= */
 [data-anim] {
   opacity: 0;
   transition:
-    opacity 0.78s cubic-bezier(0.16, 1, 0.3, 1),
-    transform 0.88s cubic-bezier(0.16, 1, 0.3, 1),
-    clip-path 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.82s cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
-/* Left sweep */
-[data-anim="left"] {
-  transform: translate3d(-72px, 0, 0);
-}
-/* Right sweep */
-[data-anim="right"] {
-  transform: translate3d(72px, 0, 0);
-}
-/* Bottom lift */
-[data-anim="up"] {
-  transform: translate3d(0, 64px, 0);
-}
-/* Diagonal bottom-left */
-[data-anim="diag-left"] {
-  transform: translate3d(-56px, 48px, 0) rotate(-1.5deg);
-}
-/* Diagonal bottom-right */
-[data-anim="diag-right"] {
-  transform: translate3d(56px, 48px, 0) rotate(1.5deg);
-}
-/* Slide + subtle rotate left */
-[data-anim="slide-rot-l"] {
-  transform: translate3d(-80px, 20px, 0) rotate(-2.5deg) scale(0.95);
-}
-/* Slide + subtle rotate right */
-[data-anim="slide-rot-r"] {
-  transform: translate3d(80px, 20px, 0) rotate(2.5deg) scale(0.95);
-}
-/* Center zoom pop */
-[data-anim="zoom"] {
-  transform: scale(0.84) translate3d(0, 24px, 0);
-}
-/* 3D perspective flip up */
+[data-anim="left"] { transform: translate3d(-64px, 0, 0); }
+[data-anim="right"] { transform: translate3d(64px, 0, 0); }
+[data-anim="up"] { transform: translate3d(0, 52px, 0); }
+[data-anim="diag-left"] { transform: translate3d(-48px, 40px, 0) rotate(-1.5deg); }
+[data-anim="diag-right"] { transform: translate3d(48px, 40px, 0) rotate(1.5deg); }
+[data-anim="slide-rot-l"] { transform: translate3d(-72px, 16px, 0) rotate(-2deg) scale(0.96); }
+[data-anim="slide-rot-r"] { transform: translate3d(72px, 16px, 0) rotate(2deg) scale(0.96); }
+[data-anim="zoom"] { transform: scale(0.88) translate3d(0, 22px, 0); }
 [data-anim="flip-up"] {
-  transform: perspective(900px) rotateX(18deg) translate3d(0, 56px, 0) scale(0.95);
+  transform: perspective(900px) rotateX(14deg) translate3d(0, 44px, 0) scale(0.96);
   transform-origin: center bottom;
 }
-/* Curtain clip-path wipe reveal */
 [data-anim="curtain"] {
-  opacity: 0.2;
-  clip-path: inset(0 100% 0 0 round 28px);
-  transform: scale(1.03);
+  transform: translate3d(0, 48px, 0) scale(0.96);
 }
-/* Vertical clip wipe reveal */
 [data-anim="clip-up"] {
-  opacity: 0.2;
-  clip-path: inset(100% 0 0 0);
-  transform: translate3d(0, 24px, 0);
+  transform: translate3d(0, 44px, 0) scale(0.97);
 }
 
-/* Visible state resets every animation cleanly */
 [data-anim].in-view {
   opacity: 1 !important;
   transform: none !important;
-  clip-path: inset(0 0 0 0 round 0px);
-}
-[data-anim="curtain"].in-view {
-  clip-path: inset(0 0 0 0 round 28px);
 }
 
 /* Stagger delays */
-.d-1 { transition-delay: 80ms !important; }
-.d-2 { transition-delay: 160ms !important; }
-.d-3 { transition-delay: 240ms !important; }
-.d-4 { transition-delay: 320ms !important; }
+.d-1 { transition-delay: 70ms !important; }
+.d-2 { transition-delay: 140ms !important; }
+.d-3 { transition-delay: 210ms !important; }
+.d-4 { transition-delay: 280ms !important; }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .hero-shimmer-text,
   .animate-spin-slow,
   .animate-hero-float,
   .animate-hero-left,
   .animate-hero-right {
     animation: none !important;
   }
+  .hero-shimmer-text {
+    color: #ffffff;
+    background: none;
+  }
   [data-anim] {
     opacity: 1 !important;
     transform: none !important;
-    clip-path: none !important;
     transition: none !important;
   }
   html {

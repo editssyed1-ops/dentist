@@ -12,10 +12,9 @@ const config: Config = {
         muted: '#5A6266',
       },
       fontFamily: {
-        sans: ['var(--font-body)', '"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-        display: ['var(--font-display)', '"Playfair Display"', 'Georgia', 'serif'],
-        serif: ['var(--font-display)', '"Playfair Display"', 'Georgia', 'serif'],
-        num: ['var(--font-num)', '"Space Grotesk"', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-body)', 'Inter', 'system-ui', 'sans-serif'],
+        display: ['var(--font-display)', 'Urbanist', 'system-ui', 'sans-serif'],
+        num: ['var(--font-display)', 'Urbanist', 'system-ui', 'sans-serif'],
       },
     },
   },

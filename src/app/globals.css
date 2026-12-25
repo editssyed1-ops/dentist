@@ -6,7 +6,7 @@
   html {
     background: #ECEEF0;
     color: #0F1012;
-    font-family: var(--font-body), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-body), "Inter", system-ui, -apple-system, sans-serif;
     scroll-behavior: smooth;
     overflow-x: clip;
     width: 100%;
@@ -16,22 +16,22 @@
     width: 100%;
     margin: 0;
     background: #ECEEF0;
-    font-family: var(--font-body), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-family: var(--font-body), "Inter", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Editorial luxury serif strictly on section & card headings (Hero H1 stays crisp sans) */
-  h2, h3 {
-    font-family: var(--font-display), "Playfair Display", Georgia, serif;
-    letter-spacing: -0.02em;
+  /* Refined luxury geometric sans across all headings & display titles */
+  h1, h2, h3 {
+    font-family: var(--font-display), "Urbanist", system-ui, sans-serif;
+    letter-spacing: -0.028em;
   }
 
-  /* Sculpted designer numeric font across all KPIs, prices, token codes & dates */
+  /* Clean aligned numbers (KPIs, prices, token codes, dates) */
   .tabular-nums {
-    font-family: var(--font-num), "Space Grotesk", system-ui, sans-serif;
+    font-family: var(--font-display), "Urbanist", system-ui, sans-serif;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.02em;
   }
 
   /* Tactile spring response on every button, link pill, and interactive element */
@@ -134,32 +134,32 @@
 }
 
 /* =========================================================
-   HIGH-CONTRAST FORWARD-ONLY HERO SHIMMER (R -> E only!)
-   No muddy dark fade, no backward ping-pong loop.
+   BULLETPROOF FORWARD-ONLY HERO SHIMMER (100% ALWAYS VISIBLE)
+   Solid crisp white base + repeating light beam sweeping L -> R.
+   Never disappears, never cuts off letters, never goes backward!
    ========================================================= */
 @keyframes shimmerForward {
-  0% { background-position: 130% 50%; }
-  78% { background-position: -30% 50%; }
-  100% { background-position: -30% 50%; }
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
 .hero-shimmer-text {
-  background: linear-gradient(
-    100deg,
-    #F8FAFC 0%,
-    #E2E8F0 28%,
-    #FFFFFF 42%,
+  background-image: linear-gradient(
+    110deg,
+    #F3F4F6 0%,
+    #F3F4F6 35%,
+    #FFFFFF 44%,
     #93C5FD 50%,
-    #FFFFFF 58%,
-    #E2E8F0 72%,
-    #F8FAFC 100%
+    #FFFFFF 56%,
+    #F3F4F6 65%,
+    #F3F4F6 100%
   );
-  background-size: 280% 100%;
-  background-repeat: no-repeat;
+  background-size: 200% 100%;
+  background-repeat: repeat;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 2px 18px rgba(147, 197, 253, 0.22));
-  animation: shimmerForward 4.2s cubic-bezier(0.35, 0, 0.25, 1) infinite;
+  -webkit-text-fill-color: transparent;
+  animation: shimmerForward 4.8s linear infinite;
 }
 
 /* Rotating circular consultation badge */
@@ -247,9 +247,9 @@
     animation: none !important;
   }
   .hero-shimmer-text {
-    color: #ffffff;
+    color: #F3F4F6;
+    -webkit-text-fill-color: #F3F4F6;
     background: none;
-    filter: none;
   }
   [data-anim] {
     opacity: 1 !important;

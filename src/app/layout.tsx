@@ -1,26 +1,18 @@
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans, Playfair_Display, Space_Grotesk } from 'next/font/google';
+import { Inter, Urbanist } from 'next/font/google';
 import './globals.css';
 
-const plusJakarta = Plus_Jakarta_Sans({
+const inter = Inter({
   subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
+  weight: ['400', '500', '600', '700'],
   variable: '--font-body',
   display: 'swap',
 });
 
-const playfairDisplay = Playfair_Display({
+const urbanist = Urbanist({
   subsets: ['latin'],
-  weight: ['600', '700', '800'],
-  style: ['normal', 'italic'],
+  weight: ['500', '600', '700', '800'],
   variable: '--font-display',
-  display: 'swap',
-});
-
-const spaceGrotesk = Space_Grotesk({
-  subsets: ['latin'],
-  weight: ['500', '600', '700'],
-  variable: '--font-num',
   display: 'swap',
 });
 
@@ -98,7 +90,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${plusJakarta.variable} ${playfairDisplay.variable} ${spaceGrotesk.variable}`}>
+    <html lang="en" className={`${inter.variable} ${urbanist.variable}`}>
       <body className="font-sans bg-[#ECEEF0] text-[#0F1012] antialiased selection:bg-[#0F1012] selection:text-white">
         {children}
       </body>

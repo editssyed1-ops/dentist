@@ -5,4 +5,4 @@ pages_build_output_dir = "out"
 [[d1_databases]]
 binding = "DB"
 database_name = "dwa-lahore-db"
-database_id = "254cf492-6e83-42ee-ac49-0853fe1883c6"
+database_id = "PASTE_FULL_D1_UUID_FROM_CLOUDFLARE_OVERVIEW"

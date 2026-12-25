@@ -190,6 +190,7 @@ export default function HomePage() {
   const [services, setServices] = useState<Service[]>(FALLBACK_SERVICES);
   const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [scrollPct, setScrollPct] = useState(0);
 
   // Live inline token form state
   const [branch, setBranch] = useState('DHA Phase 5');
@@ -227,27 +228,38 @@ export default function HomePage() {
     };
   }, []);
 
-  // Smooth scroll-reveal animations on every card and section
+  // Top scroll progress bar
   useEffect(() => {
-    const els = Array.from(document.querySelectorAll('.reveal'));
+    const onScroll = () => {
+      const h = document.documentElement.scrollHeight - window.innerHeight;
+      setScrollPct(h > 0 ? Math.min(100, Math.max(0, (window.scrollY / h) * 100)) : 0);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Distinct directional & kinetic scroll animations for every section & card
+  useEffect(() => {
+    const els = Array.from(document.querySelectorAll('[data-anim]'));
     if (!('IntersectionObserver' in window)) {
-      els.forEach((el) => el.classList.add('is-visible'));
+      els.forEach((el) => el.classList.add('in-view'));
       return;
     }
     const io = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
-            entry.target.classList.add('is-visible');
+            entry.target.classList.add('in-view');
             io.unobserve(entry.target);
           }
         });
       },
-      { threshold: 0.1, rootMargin: '0px 0px -30px 0px' }
+      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, []);
+  }, [services.length, doctors.length]);
 
   const jumpToBook = (opts?: { serviceId?: number; doctorId?: number; branch?: string }) => {
     if (opts?.serviceId) setSelectedServiceId(String(opts.serviceId));
@@ -311,6 +323,13 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#ECEEF0] text-[#0F1012]">
+      {/* Fixed monochrome scroll progress indicator */}
+      <div className="fixed left-0 top-0 z-50 h-1 w-full bg-transparent pointer-events-none">
+        <div
+          className="h-full bg-[#0F1012] transition-[width] duration-75"
+          style={{ width: `${scrollPct}%` }}
+        />
+      </div>
       <div className="mx-auto max-w-[1380px] space-y-6 px-3 py-3 sm:px-5 sm:py-5 lg:space-y-8">
         {/* 1. BLACK & WHITE LUXURY HERO */}
         <section
@@ -321,7 +340,7 @@ export default function HomePage() {
             <img
               src="/images/hero-tooth.jpg"
               alt="Monochrome ceramic dental implant restored by specialists"
-              className="h-full w-full object-cover object-right opacity-95 md:object-center"
+              className="animate-hero-right animate-hero-float h-full w-full object-cover object-right opacity-95 md:object-center"
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[#0F1012] via-[#0F1012]/72 to-transparent lg:from-[#0F1012]/90 lg:via-[#0F1012]/35" />
           </div>
@@ -426,7 +445,7 @@ export default function HomePage() {
 
           {/* Hero Content */}
           <div className="relative z-10 grid min-h-[560px] items-center gap-10 px-6 pb-16 pt-12 sm:min-h-[640px] sm:px-10 lg:grid-cols-12 lg:pb-20 lg:pt-14">
-            <div className="animate-hero-rise lg:col-span-6">
+            <div className="animate-hero-left lg:col-span-6">
               <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm">
                 <span className="h-2 w-2 rounded-full bg-white" />
                 {queue?.now_serving
@@ -522,8 +541,8 @@ export default function HomePage() {
         </section>
 
         {/* 2. LIVE QUEUE DESK & CLINIC NUMBERS (Rounded Card Strip) */}
-        <section className="reveal grid gap-5 lg:grid-cols-12">
-          <div className="flex flex-col justify-between rounded-[28px] bg-[#0F1012] p-8 text-white shadow-sm lg:col-span-5 sm:rounded-[32px]">
+        <section className="grid gap-5 lg:grid-cols-12">
+          <div data-anim="left" className="flex flex-col justify-between rounded-[28px] bg-[#0F1012] p-8 text-white shadow-sm lg:col-span-5 sm:rounded-[32px]">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-2 rounded-full border border-white/15 px-3 py-1 text-xs font-semibold text-neutral-300">
                 <Clock className="h-3.5 w-3.5" />
@@ -554,17 +573,17 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-5 sm:grid-cols-3 lg:col-span-7">
-            <div className="reveal reveal-delay-1 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
+            <div data-anim="flip-up" className="d-1 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
               <div className="tabular-nums text-4xl font-extrabold text-[#0F1012]">226+</div>
               <div className="mt-4 text-sm font-bold text-[#0F1012]">Google Reviews</div>
               <div className="mt-1 text-xs text-[#646B70]">4.9 DHA · 4.8 Model Town</div>
             </div>
-            <div className="reveal reveal-delay-2 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
+            <div data-anim="zoom" className="d-2 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
               <div className="tabular-nums text-4xl font-extrabold text-[#0F1012]">15+</div>
               <div className="mt-4 text-sm font-bold text-[#0F1012]">Years Experience</div>
               <div className="mt-1 text-xs text-[#646B70]">Implant &amp; Restorative Lead</div>
             </div>
-            <div className="reveal reveal-delay-3 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
+            <div data-anim="right" className="d-3 flex flex-col justify-between rounded-[28px] bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[32px]">
               <div className="tabular-nums text-4xl font-extrabold text-[#0F1012]">2</div>
               <div className="mt-4 text-sm font-bold text-[#0F1012]">Lahore Branches</div>
               <div className="mt-1 text-xs text-[#646B70]">Same-Day Token Sync</div>
@@ -575,7 +594,8 @@ export default function HomePage() {
         {/* 3. DWA LAHORE TREATMENTS (Rounded Monochrome Cards) */}
         <section
           id="treatments"
-          className="reveal rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
+          data-anim="clip-up"
+          className="rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
         >
           <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
             <div>
@@ -600,7 +620,8 @@ export default function HomePage() {
               <div
                 key={svc.id}
                 onClick={() => jumpToBook({ serviceId: svc.id })}
-                className={`reveal reveal-delay-${(idx % 3) + 1} group cursor-pointer overflow-hidden rounded-[26px] border border-black/10 bg-[#F7F8F9] transition duration-300 hover:-translate-y-1.5 hover:bg-[#0F1012] hover:text-white hover:shadow-2xl`}
+                data-anim={['left', 'right', 'diag-left', 'diag-right'][idx % 4]}
+                className={`d-${(idx % 4) + 1} group cursor-pointer overflow-hidden rounded-[26px] border border-black/10 bg-[#F7F8F9] transition duration-300 hover:-translate-y-1.5 hover:bg-[#0F1012] hover:text-white hover:shadow-2xl`}
               >
                 <div className="grid sm:grid-cols-12">
                   <div className="overflow-hidden sm:col-span-5">
@@ -639,11 +660,12 @@ export default function HomePage() {
         </section>
 
         {/* 4. SPECIALISTS (Our Real Doctors) */}
-        <section id="doctors" className="reveal grid gap-6 md:grid-cols-2">
+        <section id="doctors" className="grid gap-6 md:grid-cols-2">
           {doctors.map((doc, idx) => (
             <div
               key={doc.id}
-              className={`reveal reveal-delay-${idx + 1} group flex flex-col overflow-hidden rounded-[28px] bg-[#0F1012] text-white shadow-sm transition duration-300 hover:-translate-y-1.5 hover:shadow-2xl sm:flex-row sm:rounded-[34px]`}
+              data-anim={idx % 2 === 0 ? 'slide-rot-l' : 'slide-rot-r'}
+              className={`d-${idx + 1} group flex flex-col overflow-hidden rounded-[28px] bg-[#0F1012] text-white shadow-sm transition duration-300 hover:-translate-y-1.5 hover:shadow-2xl sm:flex-row sm:rounded-[34px]`}
             >
               <div className="overflow-hidden sm:w-56 sm:shrink-0">
                 <img
@@ -677,7 +699,8 @@ export default function HomePage() {
         {/* 5. HOW ONLINE TOKEN WORKS (3 Steps) */}
         <section
           id="process"
-          className="reveal rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
+          data-anim="up"
+          className="rounded-[28px] bg-white p-7 shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
         >
           <div className="mb-10 max-w-2xl">
             <div className="text-xs font-bold uppercase tracking-wider text-[#6A7276]">
@@ -692,7 +715,8 @@ export default function HomePage() {
             {STEPS.map((st, idx) => (
               <div
                 key={st.num}
-                className={`reveal reveal-delay-${idx + 1} group overflow-hidden rounded-[26px] border border-black/10 bg-[#F7F8F9] transition duration-300 hover:-translate-y-1.5 hover:shadow-lg`}
+                data-anim={['left', 'flip-up', 'right'][idx % 3]}
+                className={`d-${idx + 1} group overflow-hidden rounded-[26px] border border-black/10 bg-[#F7F8F9] transition duration-300 hover:-translate-y-1.5 hover:shadow-lg`}
               >
                 <div className="overflow-hidden">
                   <img
@@ -716,7 +740,8 @@ export default function HomePage() {
         {/* 6. SMILE TRANSFORMATIONS & VERIFIED PATIENT REVIEWS */}
         <section
           id="reviews"
-          className="reveal rounded-[28px] bg-[#0F1012] p-7 text-white shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
+          data-anim="curtain"
+          className="rounded-[28px] bg-[#0F1012] p-7 text-white shadow-sm sm:rounded-[36px] sm:p-12 lg:p-14"
         >
           <div className="mb-10 flex flex-wrap items-end justify-between gap-6">
             <div>
@@ -733,10 +758,11 @@ export default function HomePage() {
           </div>
 
           <div className="grid gap-5 md:grid-cols-3">
-            {SMILES.map((s) => (
+            {SMILES.map((s, idx) => (
               <div
                 key={s.label}
-                className="group overflow-hidden rounded-[24px] border border-white/10 bg-[#17191C] transition hover:-translate-y-1"
+                data-anim={['left', 'zoom', 'right'][idx % 3]}
+                className={`d-${idx + 1} group overflow-hidden rounded-[24px] border border-white/10 bg-[#17191C] transition hover:-translate-y-1`}
               >
                 <div className="overflow-hidden">
                   <img
@@ -755,8 +781,8 @@ export default function HomePage() {
           </div>
 
           <div className="mt-6 grid gap-5 md:grid-cols-3">
-            {REVIEWS.map((rev) => (
-              <div key={rev.name} className="rounded-[24px] bg-white p-6 text-[#0F1012]">
+            {REVIEWS.map((rev, idx) => (
+              <div key={rev.name} data-anim="flip-up" className={`d-${idx + 1} rounded-[24px] bg-white p-6 text-[#0F1012]`}>
                 <div className="flex items-center gap-3">
                   <img
                     src={rev.avatar}
@@ -780,8 +806,8 @@ export default function HomePage() {
         </section>
 
         {/* 7. TWO LAHORE BRANCHES */}
-        <section id="branches" className="reveal grid gap-6 md:grid-cols-2">
-          <div className="flex flex-col justify-between rounded-[28px] bg-white p-8 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[34px]">
+        <section id="branches" className="grid gap-6 md:grid-cols-2">
+          <div data-anim="left" className="flex flex-col justify-between rounded-[28px] bg-white p-8 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[34px]">
             <div>
               <div className="flex items-center justify-between gap-3">
                 <h3 className="text-2xl font-extrabold text-[#0F1012]">DHA Phase 5</h3>
@@ -815,7 +841,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-[28px] bg-white p-8 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[34px]">
+          <div data-anim="right" className="flex flex-col justify-between rounded-[28px] bg-white p-8 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:rounded-[34px]">
             <div>
               <div className="flex items-center justify-between gap-3">
                 <h3 className="text-2xl font-extrabold text-[#0F1012]">Model Town</h3>
@@ -853,10 +879,11 @@ export default function HomePage() {
         {/* 8. BOOK ONLINE — LIVE INLINE TOKEN FORM */}
         <section
           id="book-online"
-          className="reveal rounded-[28px] bg-white p-6 shadow-sm sm:rounded-[36px] sm:p-10 lg:p-12"
+          data-anim="up"
+          className="rounded-[28px] bg-white p-6 shadow-sm sm:rounded-[36px] sm:p-10 lg:p-12"
         >
           <div className="grid items-stretch gap-10 lg:grid-cols-12">
-            <div className="overflow-hidden rounded-[24px] bg-[#ECEEF0] lg:col-span-5">
+            <div data-anim="curtain" className="overflow-hidden rounded-[24px] bg-[#ECEEF0] lg:col-span-5">
               <img
                 src="/images/hero-clinic.jpg"
                 alt="DWA Lahore clinic interior"
@@ -864,7 +891,7 @@ export default function HomePage() {
               />
             </div>
 
-            <div className="flex flex-col justify-center lg:col-span-7">
+            <div data-anim="right" className="d-1 flex flex-col justify-center lg:col-span-7">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <h2 className="text-4xl font-extrabold leading-[1.05] tracking-tight text-[#0F1012] sm:text-5xl">
                   Book Live
@@ -1080,7 +1107,7 @@ export default function HomePage() {
         </section>
 
         {/* Footer */}
-        <footer className="rounded-[28px] bg-[#0F1012] px-7 py-12 text-white sm:rounded-[36px] sm:px-12">
+        <footer data-anim="up" className="rounded-[28px] bg-[#0F1012] px-7 py-12 text-white sm:rounded-[36px] sm:px-12">
           <div className="grid gap-10 md:grid-cols-4">
             <div className="md:col-span-2">
               <div className="flex items-center gap-2.5">

@@ -32,13 +32,29 @@ export async function onRequestGet({ env }) {
   });
   delete settings.webhook_url; // Never expose private webhook URL publicly
 
+  let closures = [];
+  try {
+    const parsed = JSON.parse(settings.clinic_closures_json || '[]');
+    if (Array.isArray(parsed)) {
+      closures = parsed.filter((c) => c && c.active && c.end_date >= today);
+    }
+  } catch {
+    closures = [];
+  }
+  delete settings.clinic_closures_json;
+  delete settings.doctor_daily_breaks_json;
+  delete settings.doctor_extra_breaks_json;
+
   const maxSeq = Number(queueStatsRes?.max_seq || 0);
   const nextToken = formatTokenCode(today, maxSeq + 1);
   const avgWaitMin = Number(settings.avg_consult_mins || 15) || 15;
+  const validityDays = Math.max(1, Math.min(30, Number(settings.token_validity_days || 3) || 3));
 
   return jsonResponse({
     today,
     next_token: nextToken,
+    closures,
+    token_validity_days: validityDays,
     queue: {
       now_serving: inChairRes?.token_code || null,
       waiting_count: Number(queueStatsRes?.waiting_count || 0),

@@ -13,7 +13,10 @@ import {
   History,
   Image as ImageIcon,
   Printer,
+  CalendarOff,
+  Coffee,
   Receipt,
+  Repeat,
   Search,
   LogOut,
   Plus,
@@ -28,7 +31,7 @@ import {
   X,
 } from 'lucide-react';
 
-type Tab = 'queue' | 'walk_in' | 'history' | 'doctors' | 'services' | 'media' | 'patients' | 'settings';
+type Tab = 'queue' | 'walk_in' | 'history' | 'closures' | 'breaks' | 'policies' | 'doctors' | 'services' | 'media' | 'patients' | 'settings';
 type BranchFilter = 'All' | 'DHA Phase 5' | 'Model Town';
 
 function format12h(hhmm?: string) {
@@ -67,6 +70,30 @@ export default function ControlPage() {
   const [siteSettings, setSiteSettings] = useState<Record<string, string>>({});
   const [cloudStatus, setCloudStatus] = useState<{ configured: boolean; cloud_name: string | null } | null>(null);
   const [uploadingKey, setUploadingKey] = useState<string>('');
+  const [closures, setClosures] = useState<any[]>([]);
+  const [dailyBreaks, setDailyBreaks] = useState<any[]>([]);
+  const [extraBreaks, setExtraBreaks] = useState<any[]>([]);
+  const [validityDays, setValidityDays] = useState('3');
+  const [clBranch, setClBranch] = useState('All Branches');
+  const [clReason, setClReason] = useState('');
+  const [clStartDate, setClStartDate] = useState('');
+  const [clStartTime, setClStartTime] = useState('09:00');
+  const [clEndDate, setClEndDate] = useState('');
+  const [clEndTime, setClEndTime] = useState('21:00');
+  const [dbBranch, setDbBranch] = useState('DHA Phase 5');
+  const [dbDoc, setDbDoc] = useState('all');
+  const [dbStart, setDbStart] = useState('13:30');
+  const [dbEnd, setDbEnd] = useState('14:30');
+  const [dbLabel, setDbLabel] = useState('Lunch & Prayer Break');
+  const [ebDate, setEbDate] = useState('');
+  const [ebBranch, setEbBranch] = useState('DHA Phase 5');
+  const [ebDoc, setEbDoc] = useState('all');
+  const [ebStart, setEbStart] = useState('15:00');
+  const [ebEnd, setEbEnd] = useState('16:00');
+  const [ebLabel, setEbLabel] = useState('Extra Break');
+  const [reslotCode, setReslotCode] = useState('');
+  const [reslotMsg, setReslotMsg] = useState<{ text: string; type: 'ok' | 'warn' | 'err' } | null>(null);
+  const [breakReport, setBreakReport] = useState('');
 
   // Accept & Assign Time Modal state
   const [acceptTarget, setAcceptTarget] = useState<any>(null);
@@ -123,7 +150,7 @@ export default function ControlPage() {
           branchFilter === 'All'
             ? '/api/control/queue?all=1'
             : `/api/control/queue?all=1&branch=${encodeURIComponent(branchFilter)}`;
-        const [q, qAll, d, s, p, st, cl] = await Promise.all([
+        const [q, qAll, d, s, p, st, cl, ops] = await Promise.all([
           fetch(qUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch(histUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/doctors', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
@@ -131,6 +158,7 @@ export default function ControlPage() {
           fetch('/api/control/patients', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/settings', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
           fetch('/api/control/upload', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          fetch('/api/control/operations', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         setTokens(q.tokens || []);
         setAllTokens(qAll.tokens || []);
@@ -141,6 +169,17 @@ export default function ControlPage() {
         setWebhookUrl(st.settings?.webhook_url || '');
         if (st.settings && typeof st.settings === 'object') setSiteSettings(st.settings);
         if (cl) setCloudStatus(cl);
+        if (ops) {
+          setClosures(ops.closures || []);
+          setDailyBreaks(ops.daily_breaks || []);
+          setExtraBreaks(ops.extra_breaks || []);
+          setValidityDays(String(ops.token_validity_days || 3));
+          if (!clStartDate && ops.today) {
+            setClStartDate(ops.today);
+            setClEndDate(ops.today);
+            setEbDate(ops.today);
+          }
+        }
         if (!wiDoc && d.doctors?.[0]) setWiDoc(String(d.doctors[0].id));
         if (!wiSvc && s.services?.[0]) setWiSvc(String(s.services[0].id));
       } finally {
@@ -432,6 +471,9 @@ export default function ControlPage() {
     { id: 'queue', label: 'Live Queue', icon: <CalendarClock className="h-4 w-4" /> },
     { id: 'walk_in', label: 'Walk-In Desk', icon: <UserPlus className="h-4 w-4" /> },
     { id: 'history', label: 'Past Patients', icon: <History className="h-4 w-4" /> },
+    { id: 'closures', label: 'Closures & Notice', icon: <CalendarOff className="h-4 w-4" /> },
+    { id: 'breaks', label: 'Breaks & Slots', icon: <Coffee className="h-4 w-4" /> },
+    { id: 'policies', label: 'Token Rules', icon: <Repeat className="h-4 w-4" /> },
     { id: 'doctors', label: 'Doctors', icon: <Stethoscope className="h-4 w-4" /> },
     { id: 'services', label: 'Services', icon: <ShieldCheck className="h-4 w-4" /> },
     { id: 'media', label: 'Media & Cards', icon: <ImageIcon className="h-4 w-4" /> },
@@ -516,6 +558,12 @@ export default function ControlPage() {
                   ? 'Walk-In Priority Desk'
                   : tab === 'history'
                   ? 'Past Patients & Billing'
+                  : tab === 'closures'
+                  ? 'Clinic Closures & Banner'
+                  : tab === 'breaks'
+                  ? 'Doctor Breaks & Auto-Reschedule'
+                  : tab === 'policies'
+                  ? 'Token Validity & Late-Comers'
                   : tab === 'media'
                   ? 'Media & Site Cards'
                   : tab.charAt(0).toUpperCase() + tab.slice(1)}
@@ -936,6 +984,414 @@ export default function ControlPage() {
                   </button>
                 </form>
               </div>
+            </div>
+          )}
+
+          {/* TAB: CLINIC CLOSURES & BANNER */}
+          {tab === 'closures' && (
+            <div className="space-y-5">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const res = await post(
+                    '/api/control/operations',
+                    {
+                      action: 'add_closure',
+                      branch: clBranch,
+                      reason: clReason,
+                      start_date: clStartDate,
+                      start_time: clStartTime,
+                      end_date: clEndDate,
+                      end_time: clEndTime,
+                    },
+                    'Closure banner scheduled!'
+                  );
+                  if (res.ok) setClReason('');
+                }}
+                className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
+              >
+                <div>
+                  <div className="text-sm font-extrabold">Schedule Clinic Closure (Hours or Multi-Day)</div>
+                  <p className="mt-1 text-xs text-[#646B70]">
+                    Add a closure anytime in advance. The website automatically displays a top headline banner with your reason and exact dates/times.
+                  </p>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <select
+                    value={clBranch}
+                    onChange={(e) => setClBranch(e.target.value)}
+                    className="rounded-xl border border-black/15 bg-white px-4 py-2.5 text-sm font-semibold outline-none"
+                  >
+                    <option value="All Branches">All Branches</option>
+                    <option value="DHA Phase 5">DHA Phase 5</option>
+                    <option value="Model Town">Model Town</option>
+                  </select>
+                  <input
+                    required
+                    value={clReason}
+                    onChange={(e) => setClReason(e.target.value)}
+                    placeholder="Closure Reason (e.g., Eid Holidays, Maintenance) *"
+                    className="rounded-xl border border-black/15 px-4 py-2.5 text-sm outline-none focus:border-[#0F1012]"
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-[#646B70]">Start Date</label>
+                    <input
+                      required
+                      type="date"
+                      value={clStartDate}
+                      onChange={(e) => setClStartDate(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-[#646B70]">Start Time</label>
+                    <input
+                      required
+                      type="time"
+                      value={clStartTime}
+                      onChange={(e) => setClStartTime(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-[#646B70]">End Date</label>
+                    <input
+                      required
+                      type="date"
+                      value={clEndDate}
+                      onChange={(e) => setClEndDate(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-[#646B70]">End Time</label>
+                    <input
+                      required
+                      type="time"
+                      value={clEndTime}
+                      onChange={(e) => setClEndTime(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm outline-none"
+                    />
+                  </div>
+                </div>
+                <button className="rounded-full bg-[#0F1012] px-6 py-3 text-xs font-bold text-white hover:bg-neutral-800">
+                  + Publish Closure Banner
+                </button>
+              </form>
+
+              <div className="space-y-3">
+                {closures.length === 0 ? (
+                  <div className="rounded-[24px] bg-white p-8 text-center text-sm text-[#646B70] shadow-sm">
+                    No closures scheduled. Both clinics are running normally.
+                  </div>
+                ) : (
+                  closures.map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[24px] bg-white p-5 shadow-sm"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="rounded-full bg-[#E3F574] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0F1012]">
+                            {c.branch}
+                          </span>
+                          <span className="font-bold text-[#0F1012]">{c.reason}</span>
+                        </div>
+                        <div className="tabular-nums mt-1 text-xs text-[#646B70]">
+                          Closed: {c.start_date} {c.start_time} → {c.end_date} {c.end_time}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => post('/api/control/operations', { action: 'toggle_closure', id: c.id }, 'Status updated')}
+                          className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                            c.active ? 'bg-[#0F1012] text-white' : 'border border-black/15 text-[#646B70]'
+                          }`}
+                        >
+                          {c.active ? 'Banner Live' : 'Paused'}
+                        </button>
+                        <button
+                          onClick={() => post('/api/control/operations', { action: 'delete_closure', id: c.id }, 'Closure removed')}
+                          className="rounded-full border border-red-200 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB: DOCTOR BREAKS & AUTO-RESCHEDULER */}
+          {tab === 'breaks' && (
+            <div className="space-y-5">
+              <div className="grid gap-5 lg:grid-cols-2">
+                {/* Fixed Daily Break */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    post(
+                      '/api/control/operations',
+                      {
+                        action: 'save_daily_break',
+                        branch: dbBranch,
+                        doctor_id: dbDoc,
+                        start: dbStart,
+                        end: dbEnd,
+                        label: dbLabel,
+                      },
+                      'Fixed daily break saved!'
+                    );
+                  }}
+                  className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
+                >
+                  <div>
+                    <div className="text-sm font-extrabold">Fixed Daily Break (Recurring)</div>
+                    <p className="mt-1 text-xs text-[#646B70]">
+                      Automatically blocks this break window every day so no patient can be slotted during it.
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <select
+                      value={dbBranch}
+                      onChange={(e) => setDbBranch(e.target.value)}
+                      className="rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm font-semibold"
+                    >
+                      <option>DHA Phase 5</option>
+                      <option>Model Town</option>
+                    </select>
+                    <select
+                      value={dbDoc}
+                      onChange={(e) => setDbDoc(e.target.value)}
+                      className="rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm font-semibold"
+                    >
+                      <option value="all">All Doctors</option>
+                      {doctors.map((d) => (
+                        <option key={d.id} value={String(d.id)}>{d.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <input
+                    value={dbLabel}
+                    onChange={(e) => setDbLabel(e.target.value)}
+                    placeholder="Break label (e.g., Lunch & Prayer)"
+                    className="w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-sm"
+                  />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-[#646B70]">Start</label>
+                      <input type="time" value={dbStart} onChange={(e) => setDbStart(e.target.value)} className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-[#646B70]">End</label>
+                      <input type="time" value={dbEnd} onChange={(e) => setDbEnd(e.target.value)} className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm" />
+                    </div>
+                  </div>
+                  <button className="w-full rounded-full bg-[#0F1012] py-3 text-xs font-bold text-white">
+                    Save Daily Break
+                  </button>
+                </form>
+
+                {/* Live Extra Break + Auto-Reschedule */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    setBreakReport('');
+                    const res = await post(
+                      '/api/control/operations',
+                      {
+                        action: 'apply_extra_break',
+                        date: ebDate,
+                        branch: ebBranch,
+                        doctor_id: ebDoc,
+                        start: ebStart,
+                        end: ebEnd,
+                        label: ebLabel,
+                      },
+                      'Extra break applied!'
+                    );
+                    if (res.ok) {
+                      const shiftedCount = res.data?.shifted?.length || 0;
+                      const ovCount = res.data?.overflow?.length || 0;
+                      setBreakReport(
+                        `${res.data.message}${ovCount > 0 ? ` (${ovCount} booking(s) need next-day reschedule due to closing hours.)` : ''}${shiftedCount > 0 ? ' Shifted: ' + res.data.shifted.map((x: any) => `${x.token_code} → ${format12h(x.to)}`).join(', ') : ''}`
+                      );
+                    }
+                  }}
+                  className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
+                >
+                  <div>
+                    <div className="text-sm font-extrabold">Extra Break &amp; Auto-Reschedule</div>
+                    <p className="mt-1 text-xs text-[#646B70]">
+                      Taking an extra or shifted break? Apply it here — overlapping bookings are automatically pushed to the next free slot.
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <input type="date" value={ebDate} onChange={(e) => setEbDate(e.target.value)} className="rounded-xl border border-black/15 px-3 py-2 text-sm" />
+                    <select value={ebBranch} onChange={(e) => setEbBranch(e.target.value)} className="rounded-xl border border-black/15 bg-white px-3 py-2 text-sm font-semibold">
+                      <option>DHA Phase 5</option>
+                      <option>Model Town</option>
+                    </select>
+                    <select value={ebDoc} onChange={(e) => setEbDoc(e.target.value)} className="rounded-xl border border-black/15 bg-white px-3 py-2 text-sm font-semibold">
+                      <option value="all">All Doctors</option>
+                      {doctors.map((d) => (
+                        <option key={d.id} value={String(d.id)}>{d.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-[#646B70]">Break Start</label>
+                      <input type="time" value={ebStart} onChange={(e) => setEbStart(e.target.value)} className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm" />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-[#646B70]">Break End</label>
+                      <input type="time" value={ebEnd} onChange={(e) => setEbEnd(e.target.value)} className="w-full rounded-xl border border-black/15 px-3 py-2 text-sm" />
+                    </div>
+                  </div>
+                  <button className="w-full rounded-full bg-[#E3F574] py-3 text-xs font-extrabold text-[#0F1012]">
+                    Apply Break &amp; Auto-Reschedule Queue
+                  </button>
+                  {breakReport && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">
+                      {breakReport}
+                    </div>
+                  )}
+                </form>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-[24px] bg-white p-5 shadow-sm">
+                  <div className="mb-3 text-xs font-extrabold uppercase text-[#646B70]">Active Daily Breaks</div>
+                  {dailyBreaks.length === 0 ? (
+                    <div className="text-xs text-[#646B70]">No daily breaks configured yet.</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {dailyBreaks.map((br) => (
+                        <div key={br.id} className="flex items-center justify-between rounded-xl bg-[#F7F8F9] px-3.5 py-2.5 text-xs">
+                          <div>
+                            <strong>{br.label}</strong> · {br.branch} ({format12h(br.start)}–{format12h(br.end)})
+                          </div>
+                          <button onClick={() => post('/api/control/operations', { action: 'delete_daily_break', id: br.id }, 'Removed')} className="font-bold text-red-700">Remove</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="rounded-[24px] bg-white p-5 shadow-sm">
+                  <div className="mb-3 text-xs font-extrabold uppercase text-[#646B70]">Date-Specific Extra Breaks</div>
+                  {extraBreaks.length === 0 ? (
+                    <div className="text-xs text-[#646B70]">No extra break overrides applied.</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {extraBreaks.map((br) => (
+                        <div key={br.id} className="flex items-center justify-between rounded-xl bg-[#F7F8F9] px-3.5 py-2.5 text-xs">
+                          <div>
+                            <strong>{br.date}</strong> · {br.branch} ({format12h(br.start)}–{format12h(br.end)})
+                          </div>
+                          <button onClick={() => post('/api/control/operations', { action: 'delete_extra_break', id: br.id }, 'Removed')} className="font-bold text-red-700">Remove</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: TOKEN VALIDITY & LATE-COMER RE-SLOT ENGINE */}
+          {tab === 'policies' && (
+            <div className="grid gap-5 lg:grid-cols-2">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  post('/api/control/operations', { action: 'save_policy', token_validity_days: Number(validityDays) }, 'Validity policy saved!');
+                }}
+                className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
+              >
+                <div>
+                  <div className="text-sm font-extrabold">Token Validity Window (Late-Comers)</div>
+                  <p className="mt-1 text-xs text-[#646B70]">
+                    Set how many days a missed token remains valid. Within this window, the system places the same token into the earliest free slot today (otherwise asks them to book the next day).
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <select
+                    value={validityDays}
+                    onChange={(e) => setValidityDays(e.target.value)}
+                    className="rounded-xl border border-black/15 bg-white px-4 py-3 text-sm font-bold"
+                  >
+                    {[1, 2, 3, 4, 5, 7, 10, 14].map((d) => (
+                      <option key={d} value={String(d)}>
+                        Valid for {d} day{d > 1 ? 's' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button className="rounded-full bg-[#0F1012] px-6 py-3 text-xs font-bold text-white">
+                    Save Rule
+                  </button>
+                </div>
+              </form>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setReslotMsg(null);
+                  const r = await fetch('/api/tokens/reslot', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token_code: reslotCode.trim() }),
+                  });
+                  const d = await r.json().catch(() => ({}));
+                  if (r.ok) {
+                    setReslotMsg({ text: `${d.token_code} re-slotted for today at ${format12h(d.assigned_time)}!`, type: 'ok' });
+                    setReslotCode('');
+                    broadcastSync();
+                    loadAll(true);
+                  } else if (d.full) {
+                    setReslotMsg({ text: d.message || 'Clinic full today — patient must book next day.', type: 'warn' });
+                  } else {
+                    setReslotMsg({ text: d.message || d.error || 'Could not re-slot token.', type: 'err' });
+                  }
+                }}
+                className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
+              >
+                <div>
+                  <div className="text-sm font-extrabold">Re-Slot a Late-Comer Token</div>
+                  <p className="mt-1 text-xs text-[#646B70]">
+                    Enter a missed token code (e.g. DL 23-12-001). If within validity days, it automatically grabs the earliest free slot today.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <input
+                    required
+                    value={reslotCode}
+                    onChange={(e) => setReslotCode(e.target.value)}
+                    placeholder="DL DD-MM-001"
+                    className="flex-1 rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
+                  />
+                  <button className="rounded-full bg-[#E3F574] px-6 py-3 text-xs font-extrabold text-[#0F1012]">
+                    Assign Free Slot
+                  </button>
+                </div>
+                {reslotMsg && (
+                  <div
+                    className={`rounded-xl border p-3 text-xs font-semibold ${
+                      reslotMsg.type === 'ok'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : reslotMsg.type === 'warn'
+                        ? 'border-amber-200 bg-amber-50 text-amber-900'
+                        : 'border-red-200 bg-red-50 text-red-900'
+                    }`}
+                  >
+                    {reslotMsg.text}
+                  </div>
+                )}
+              </form>
             </div>
           )}
 

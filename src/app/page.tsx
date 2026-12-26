@@ -192,6 +192,18 @@ export default function HomePage() {
   const [services, setServices] = useState<Service[]>(FALLBACK_SERVICES);
   const [queue, setQueue] = useState<QueueSummary | null>(null);
   const [siteSettings, setSiteSettings] = useState<Record<string, string>>({});
+  const [closures, setClosures] = useState<
+    Array<{
+      id: string;
+      branch: string;
+      reason: string;
+      start_date: string;
+      start_time?: string;
+      end_date: string;
+      end_time?: string;
+      active: boolean;
+    }>
+  >([]);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
 
@@ -226,6 +238,7 @@ export default function HomePage() {
         }
         if (data.queue) setQueue(data.queue);
         if (data.settings && typeof data.settings === 'object') setSiteSettings(data.settings);
+        if (Array.isArray(data.closures)) setClosures(data.closures);
       })
       .catch(() => {});
     return () => {
@@ -369,6 +382,29 @@ export default function HomePage() {
           style={{ width: `${scrollPct}%` }}
         />
       </div>
+      {closures.length > 0 && (
+        <div className="w-full bg-[#0F1012] border-b border-white/15 text-white">
+          <div className="mx-auto flex max-w-[1380px] flex-col gap-1.5 px-4 py-2.5 text-center sm:flex-row sm:items-center sm:justify-center sm:gap-3 sm:px-6">
+            <span className="inline-flex w-fit mx-auto sm:mx-0 items-center gap-1.5 rounded-full bg-[#E3F574] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#0F1012]">
+              Clinic Notice
+            </span>
+            <div className="text-xs font-semibold leading-snug text-neutral-100 sm:text-[13px]">
+              {closures.map((c, idx) => {
+                const startTxt = c.start_time ? `${c.start_date} ${c.start_time}` : c.start_date;
+                const endTxt = c.end_time ? `${c.end_date} ${c.end_time}` : c.end_date;
+                const branchTxt = c.branch === 'Both Branches' ? 'our dental clinic (both branches)' : `${c.branch} dental clinic`;
+                return (
+                  <span key={c.id || idx} className={idx > 0 ? 'block sm:inline sm:ml-4' : ''}>
+                    For <strong className="text-[#E3F574]">{c.reason}</strong>, {branchTxt} will be closed from{' '}
+                    <strong className="tabular-nums text-white">{startTxt}</strong> to{' '}
+                    <strong className="tabular-nums text-white">{endTxt}</strong>.
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
       <div className="mx-auto max-w-[1380px] space-y-6 px-3 py-3 sm:px-5 sm:py-5 lg:space-y-8">
         {/* 1. BLACK & WHITE LUXURY HERO */}
         <section

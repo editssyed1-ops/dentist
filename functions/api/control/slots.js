@@ -1,5 +1,15 @@
 import { jsonResponse, requireAdmin, getPktDateString, BRANCH_HOURS, timeToMins, minsToTime } from '../../_lib/security.js';
 
+async function getSettingJson(env, key, fallback) {
+  try {
+    const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = ?1`).bind(key).first();
+    if (!row || !row.value) return fallback;
+    return JSON.parse(row.value);
+  } catch {
+    return fallback;
+  }
+}
+
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return jsonResponse({ error: 'D1 binding missing' }, 500);
   if (!(await requireAdmin(request, env))) return jsonResponse({ error: 'Unauthorized' }, 401);
@@ -36,21 +46,45 @@ export async function onRequestGet({ request, env }) {
     const res = await stmt.all();
     booked = res.results || [];
   } catch {
-    // Graceful fallback if optional migration columns aren't added yet
     booked = [];
   }
 
-  // Compute booked intervals and free windows across clinic hours
+  const [dailyBreaks, extraBreaks] = await Promise.all([
+    getSettingJson(env, 'doctor_daily_breaks_json', []),
+    getSettingJson(env, 'doctor_extra_breaks_json', []),
+  ]);
+
   const intervals = booked
     .map((b) => {
       const start = timeToMins(b.assigned_time);
       const dur = Number(b.duration_min || 30) || 30;
       const end = b.estimated_end_time ? timeToMins(b.estimated_end_time) : start !== null ? start + dur : null;
       if (start === null || end === null) return null;
-      return { start, end, token_code: b.token_code, patient_name: b.patient_name };
+      return { start, end, token_code: b.token_code, patient_name: b.patient_name, kind: 'booking' };
     })
-    .filter(Boolean)
-    .sort((a, b) => a.start - b.start);
+    .filter(Boolean);
+
+  // Merge fixed daily breaks & date-specific extra breaks
+  for (const br of Array.isArray(dailyBreaks) ? dailyBreaks : []) {
+    if (br.enabled && br.branch === branch && (br.doctor_id === 'all' || String(br.doctor_id) === String(doctorId || ''))) {
+      const s = timeToMins(br.start);
+      const e = timeToMins(br.end);
+      if (s !== null && e !== null) {
+        intervals.push({ start: s, end: e, token_code: br.label || 'Daily Break', patient_name: 'Break', kind: 'break' });
+      }
+    }
+  }
+  for (const br of Array.isArray(extraBreaks) ? extraBreaks : []) {
+    if (br.date === date && br.branch === branch && (br.doctor_id === 'all' || String(br.doctor_id) === String(doctorId || ''))) {
+      const s = timeToMins(br.start);
+      const e = timeToMins(br.end);
+      if (s !== null && e !== null) {
+        intervals.push({ start: s, end: e, token_code: br.label || 'Extra Break', patient_name: 'Break', kind: 'break' });
+      }
+    }
+  }
+
+  intervals.sort((a, b) => a.start - b.start);
 
   const freeWindows = [];
   let cursor = hours.openMin;
@@ -85,6 +119,7 @@ export async function onRequestGet({ request, env }) {
       patient_name: iv.patient_name,
       start: minsToTime(iv.start),
       end: minsToTime(iv.end),
+      kind: iv.kind,
     })),
     free_windows: freeWindows,
     is_full: freeWindows.length === 0,

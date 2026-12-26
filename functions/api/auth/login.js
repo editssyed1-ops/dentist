@@ -1,10 +1,14 @@
 import { jsonResponse, normalizePkPhone, verifyPassword, randomTokenHex, sha256Hex, makeSessionCookie } from '../../_lib/security.js';
 
 export async function onRequestPost({ request, env }) {
+  if (!env.DB) return jsonResponse({ error: 'D1 database binding missing' }, 500);
   let b;
   try { b = await request.json(); } catch { return jsonResponse({ error: 'Invalid JSON' }, 400); }
   const idVal = String(b.identifier || b.phone || '').trim();
   const password = String(b.password || '');
+  if (!idVal || !password) {
+    return jsonResponse({ error: 'Phone/email and password are required.' }, 400);
+  }
   const phone = normalizePkPhone(idVal);
 
   const patient = await env.DB.prepare(

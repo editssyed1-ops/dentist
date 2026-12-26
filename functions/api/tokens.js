@@ -1,4 +1,19 @@
-import { jsonResponse, hashPassword, issueNextToken, makeSessionCookie, randomTokenHex, sha256Hex, normalizePkPhone } from '../_lib/security.js';
+import {
+  jsonResponse,
+  hashPassword,
+  issueNextToken,
+  makeSessionCookie,
+  randomTokenHex,
+  sha256Hex,
+  normalizePkPhone,
+  isValidPkPhone,
+  isValidEmail,
+  normalizeBranch,
+  getPktDateString,
+  isValidDateStr,
+  isSundayDate,
+  getClosureIntervalsForDate,
+} from '../_lib/security.js';
 
 export async function onRequestPost(context) {
   const { request, env } = context;
@@ -15,9 +30,44 @@ export async function onRequestPost(context) {
   const name = String(body.name || '').trim();
   const phone = normalizePkPhone(body.phone);
   const email = body.email ? String(body.email).trim().toLowerCase() : null;
+  const branch = normalizeBranch(body.branch);
+  const today = getPktDateString();
+  const tokenDate = body.token_date ? String(body.token_date).trim() : today;
 
-  if (!name || phone.length < 10) {
+  if (!name || !isValidPkPhone(phone)) {
     return jsonResponse({ error: 'Valid name and Pakistani phone number are required.' }, 400);
+  }
+  if (email && !isValidEmail(email)) {
+    return jsonResponse({ error: 'Please enter a valid email address.' }, 400);
+  }
+  if (!isValidDateStr(tokenDate)) {
+    return jsonResponse({ error: 'Invalid booking date format.' }, 400);
+  }
+  if (tokenDate < today) {
+    return jsonResponse({ error: 'Cannot book a token for a past date.' }, 400);
+  }
+  if (isSundayDate(tokenDate)) {
+    return jsonResponse({ error: `Clinic is closed on Sundays (${tokenDate}). Please choose Monday–Saturday.` }, 409);
+  }
+
+  const closures = await getClosureIntervalsForDate(env, tokenDate, branch);
+  const fullClosure = closures.find((c) => c.full_day);
+  if (fullClosure) {
+    return jsonResponse(
+      { error: `${branch} clinic is closed on ${tokenDate} for "${fullClosure.token_code}".` },
+      409
+    );
+  }
+
+  // Prevent accidental duplicate active token spam (same phone + branch + date)
+  const dup = await env.DB.prepare(
+    `SELECT token_code FROM tokens WHERE token_date = ?1 AND branch = ?2 AND patient_phone = ?3 AND status IN ('waiting', 'in_chair') LIMIT 1`
+  ).bind(tokenDate, branch, phone).first();
+  if (dup) {
+    return jsonResponse(
+      { error: `You already have an active token (${dup.token_code}) for ${branch} on ${tokenDate}. Track it live instead.` },
+      409
+    );
   }
 
   let passwordHash = null;
@@ -39,9 +89,9 @@ export async function onRequestPost(context) {
       isRegistered,
       doctorId: body.doctor_id || null,
       serviceId: body.service_id || null,
-      branch: body.branch || 'DHA Phase 5',
+      branch,
       source: 'online',
-      dateStr: body.token_date || undefined,
+      dateStr: tokenDate,
       notes: String(body.notes || '').trim(),
     });
 

@@ -4,26 +4,14 @@ import {
   getPktDateString,
   BRANCH_HOURS,
   timeToMins,
-  minsToTime,
+  isValidDateStr,
+  normalizeBranch,
+  getSettingJson,
+  setSetting,
+  autoRescheduleConflicts,
   bumpQueueVersion,
+  format12h,
 } from '../../_lib/security.js';
-
-async function getSettingJson(env, key, fallback) {
-  try {
-    const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = ?1`).bind(key).first();
-    if (!row || !row.value) return fallback;
-    return JSON.parse(row.value);
-  } catch {
-    return fallback;
-  }
-}
-
-async function setSetting(env, key, valueStr) {
-  await env.DB.prepare(
-    `INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
-  ).bind(key, String(valueStr)).run();
-}
 
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return jsonResponse({ error: 'D1 binding missing' }, 500);
@@ -63,10 +51,14 @@ export async function onRequestPost({ request, env }) {
     const startTime = String(b.start_time || '00:00').trim();
     const endDate = String(b.end_date || startDate).trim();
     const endTime = String(b.end_time || '23:59').trim();
-    const branch = ['DHA Phase 5', 'Model Town'].includes(b.branch) ? b.branch : 'All Branches';
+    const rawBranch = String(b.branch || '').trim();
+    const branch = ['DHA Phase 5', 'Model Town'].includes(rawBranch) ? rawBranch : 'All Branches';
 
-    if (!reason || !startDate || !endDate) {
-      return jsonResponse({ error: 'Reason, start date, and end date are required.' }, 400);
+    if (!reason || !isValidDateStr(startDate) || !isValidDateStr(endDate)) {
+      return jsonResponse({ error: 'Valid reason, start date, and end date (YYYY-MM-DD) are required.' }, 400);
+    }
+    if (timeToMins(startTime) === null || timeToMins(endTime) === null) {
+      return jsonResponse({ error: 'Invalid start or end time format (use HH:MM).' }, 400);
     }
     const startIso = `${startDate}T${startTime}`;
     const endIso = `${endDate}T${endTime}`;
@@ -75,6 +67,20 @@ export async function onRequestPost({ request, env }) {
     }
 
     const list = await getSettingJson(env, 'clinic_closures_json', []);
+    const arr = Array.isArray(list) ? list : [];
+    const dup = arr.find(
+      (c) =>
+        c.active &&
+        c.branch === branch &&
+        c.start_date === startDate &&
+        c.end_date === endDate &&
+        c.start_time === startTime &&
+        c.end_time === endTime
+    );
+    if (dup) {
+      return jsonResponse({ error: 'An identical active closure notice already exists.' }, 409);
+    }
+
     const item = {
       id: `cl_${Date.now()}`,
       branch,
@@ -85,7 +91,7 @@ export async function onRequestPost({ request, env }) {
       end_time: endTime,
       active: true,
     };
-    const next = [item, ...(Array.isArray(list) ? list : [])].slice(0, 40);
+    const next = [item, ...arr].slice(0, 40);
     await setSetting(env, 'clinic_closures_json', JSON.stringify(next));
     await bumpQueueVersion(env);
     return jsonResponse({ ok: true, closure: item, closures: next }, 201);
@@ -109,9 +115,10 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ ok: true, closures: next });
   }
 
-  // 2. Fixed Daily Doctor Break (blocks slot every day)
+  // 2. Fixed Daily Doctor Break — validates clinic hours AND AUTO-RESCHEDULES today's overlapping bookings!
   if (b.action === 'save_daily_break') {
-    const branch = b.branch === 'Model Town' ? 'Model Town' : 'DHA Phase 5';
+    const branch = normalizeBranch(b.branch);
+    const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
     const doctorId = String(b.doctor_id || 'all');
     const start = String(b.start || '').trim();
     const end = String(b.end || '').trim();
@@ -121,16 +128,50 @@ export async function onRequestPost({ request, env }) {
     if (sMin === null || eMin === null || eMin <= sMin) {
       return jsonResponse({ error: 'End time must be after start time.' }, 400);
     }
+    if (sMin < hours.openMin || eMin > hours.closeMin) {
+      return jsonResponse(
+        { error: `Break must be within ${branch} clinic hours (${hours.label}).` },
+        400
+      );
+    }
 
     const list = await getSettingJson(env, 'doctor_daily_breaks_json', []);
     const filtered = (Array.isArray(list) ? list : []).filter(
       (x) => !(x.branch === branch && String(x.doctor_id) === doctorId)
     );
-    const entry = { id: `db_${branch}_${doctorId}`, branch, doctor_id: doctorId, start, end, label, enabled: true };
+    const entry = {
+      id: `db_${branch}_${doctorId}`,
+      branch,
+      doctor_id: doctorId,
+      start,
+      end,
+      label,
+      enabled: true,
+    };
     const next = [entry, ...filtered];
     await setSetting(env, 'doctor_daily_breaks_json', JSON.stringify(next));
+
+    // IMMEDIATELY auto-shift any conflicting accepted waiting tokens for today!
+    const today = getPktDateString();
+    const { shifted, overflow } = await autoRescheduleConflicts(env, {
+      date: today,
+      branch,
+      doctorId,
+    });
+
     await bumpQueueVersion(env);
-    return jsonResponse({ ok: true, daily_breaks: next });
+    return jsonResponse({
+      ok: true,
+      daily_breaks: next,
+      shifted,
+      overflow,
+      message:
+        shifted.length > 0
+          ? `Daily break saved! ${shifted.length} conflicting booking(s) automatically shifted after ${format12h(end)}.`
+          : overflow.length > 0
+          ? `Daily break saved, but ${overflow.length} booking(s) could not fit before closing time.`
+          : 'Daily break saved! All bookings are conflict-free.',
+    });
   }
 
   if (b.action === 'delete_daily_break' && b.id) {
@@ -141,10 +182,11 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ ok: true, daily_breaks: next });
   }
 
-  // 3. Extra/Custom Break Override + AUTO-RESCHEDULE Overlapping Tokens!
+  // 3. Extra/Custom Break Override + CONFLICT-FREE AUTO-RESCHEDULE!
   if (b.action === 'apply_extra_break') {
-    const date = String(b.date || getPktDateString()).trim();
-    const branch = b.branch === 'Model Town' ? 'Model Town' : 'DHA Phase 5';
+    const date = isValidDateStr(b.date) ? b.date : getPktDateString();
+    const branch = normalizeBranch(b.branch);
+    const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
     const doctorId = String(b.doctor_id || 'all');
     const start = String(b.start || '').trim();
     const end = String(b.end || '').trim();
@@ -155,65 +197,24 @@ export async function onRequestPost({ request, env }) {
     if (brkStart === null || brkEnd === null || brkEnd <= brkStart) {
       return jsonResponse({ error: 'Break end time must be after start time.' }, 400);
     }
+    if (brkStart < hours.openMin || brkEnd > hours.closeMin) {
+      return jsonResponse(
+        { error: `Extra break must be within ${branch} clinic hours (${hours.label}).` },
+        400
+      );
+    }
 
     const extraList = await getSettingJson(env, 'doctor_extra_breaks_json', []);
     const newBreak = { id: `eb_${Date.now()}`, date, branch, doctor_id: doctorId, start, end, label };
     const nextExtra = [newBreak, ...(Array.isArray(extraList) ? extraList : [])].slice(0, 80);
     await setSetting(env, 'doctor_extra_breaks_json', JSON.stringify(nextExtra));
 
-    // Fetch accepted waiting tokens on that date/branch/doctor to auto-shift collisions
-    const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
-    let tokensRes = { results: [] };
-    try {
-      tokensRes = doctorId !== 'all' && Number(doctorId) > 0
-        ? await env.DB.prepare(
-            `SELECT id, token_code, assigned_time, estimated_end_time, duration_min
-             FROM tokens
-             WHERE token_date = ?1 AND branch = ?2 AND doctor_id = ?3
-               AND status = 'waiting' AND assigned_time IS NOT NULL AND assigned_time != ''
-             ORDER BY assigned_time ASC`
-          ).bind(date, branch, Number(doctorId)).all()
-        : await env.DB.prepare(
-            `SELECT id, token_code, assigned_time, estimated_end_time, duration_min
-             FROM tokens
-             WHERE token_date = ?1 AND branch = ?2
-               AND status = 'waiting' AND assigned_time IS NOT NULL AND assigned_time != ''
-             ORDER BY assigned_time ASC`
-          ).bind(date, branch).all();
-    } catch {
-      tokensRes = { results: [] };
-    }
-
-    const shifted = [];
-    const overflow = [];
-    let cursor = brkEnd;
-    for (const tok of tokensRes.results || []) {
-      const tStart = timeToMins(tok.assigned_time);
-      const tDur = Number(tok.duration_min || 30) || 30;
-      const tEnd = tok.estimated_end_time ? timeToMins(tok.estimated_end_time) : tStart !== null ? tStart + tDur : null;
-      if (tStart === null || tEnd === null) continue;
-
-      const overlapsBreak = tStart < brkEnd && tEnd > brkStart;
-      const overlapsPrevShift = shifted.length > 0 && tStart < cursor;
-
-      if (overlapsBreak || overlapsPrevShift) {
-        const newStart = Math.max(cursor, brkEnd);
-        const newEnd = newStart + tDur;
-        if (newEnd > hours.closeMin) {
-          overflow.push({ token_code: tok.token_code, old_time: tok.assigned_time });
-        } else {
-          await env.DB.prepare(
-            `UPDATE tokens SET assigned_time = ?1, estimated_end_time = ?2, updated_at = datetime('now') WHERE id = ?3`
-          ).bind(minsToTime(newStart), minsToTime(newEnd), tok.id).run();
-          shifted.push({
-            token_code: tok.token_code,
-            from: tok.assigned_time,
-            to: minsToTime(newStart),
-          });
-          cursor = newEnd;
-        }
-      }
-    }
+    // Shared conflict-free scheduler respects ALL daily breaks, extra breaks, closures & existing bookings
+    const { shifted, overflow } = await autoRescheduleConflicts(env, {
+      date,
+      branch,
+      doctorId,
+    });
 
     await bumpQueueVersion(env);
     return jsonResponse({
@@ -223,7 +224,9 @@ export async function onRequestPost({ request, env }) {
       overflow,
       message:
         shifted.length > 0
-          ? `Break applied! ${shifted.length} booking(s) auto-shifted forward.`
+          ? `Break applied! ${shifted.length} booking(s) auto-shifted to conflict-free slots.`
+          : overflow.length > 0
+          ? `Break applied, but ${overflow.length} booking(s) overflowed past closing time.`
           : 'Break applied! No bookings overlapped.',
     });
   }
@@ -238,7 +241,11 @@ export async function onRequestPost({ request, env }) {
 
   // 4. Token Validity Days (Late-Comer Policy)
   if (b.action === 'save_policy') {
-    const days = Math.max(1, Math.min(30, Math.round(Number(b.token_validity_days) || 3)));
+    const raw = Number(b.token_validity_days);
+    if (Number.isNaN(raw) || raw < 1 || raw > 30) {
+      return jsonResponse({ error: 'Token validity must be between 1 and 30 days.' }, 400);
+    }
+    const days = Math.round(raw);
     await setSetting(env, 'token_validity_days', String(days));
     await bumpQueueVersion(env);
     return jsonResponse({ ok: true, token_validity_days: days });

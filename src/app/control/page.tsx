@@ -102,6 +102,8 @@ export default function ControlPage() {
   const [assignTime, setAssignTime] = useState('16:00');
   const [assignDur, setAssignDur] = useState('30');
   const [assignError, setAssignError] = useState('');
+  const [autoShiftOnConflict, setAutoShiftOnConflict] = useState(true);
+  const [suggestedSlot, setSuggestedSlot] = useState<string | null>(null);
 
   // Walk-In form
   const [wiName, setWiName] = useState('');
@@ -299,10 +301,12 @@ export default function ControlPage() {
     setAssignDur(String(tok.duration_min || 30));
     setSlotsLoading(true);
     try {
+      setSuggestedSlot(null);
       const qs = new URLSearchParams({
         date: tok.token_date,
         branch: tok.branch,
         doctor_id: String(tok.doctor_id || ''),
+        exclude_id: String(tok.id || ''),
       });
       const r = await fetch(`/api/control/slots?${qs.toString()}`, { cache: 'no-store' });
       const d = await r.json().catch(() => null);
@@ -327,17 +331,24 @@ export default function ControlPage() {
         id: acceptTarget.id,
         assigned_time: assignTime,
         duration_min: Number(assignDur),
+        auto_shift: autoShiftOnConflict,
       }),
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
       setAssignError(d.error || 'Could not assign time slot.');
+      setSuggestedSlot(d.suggested_time || null);
       return;
     }
+    setSuggestedSlot(null);
     setAcceptTarget(null);
     broadcastSync();
     await loadAll(true);
-    notify(`${d.token_code} scheduled for ${format12h(d.assigned_time)} (${d.duration_min} mins)`);
+    notify(
+      d.auto_shifted
+        ? `${d.token_code} auto-shifted past break to ${format12h(d.assigned_time)} (${d.duration_min} mins)!`
+        : `${d.token_code} scheduled for ${format12h(d.assigned_time)} (${d.duration_min} mins)`
+    );
   }
 
   function openViewModal(tok: any) {
@@ -1132,20 +1143,33 @@ export default function ControlPage() {
               <div className="grid gap-5 lg:grid-cols-2">
                 {/* Fixed Daily Break */}
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    post(
-                      '/api/control/operations',
-                      {
+                    const r = await fetch('/api/control/operations', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
                         action: 'save_daily_break',
                         branch: dbBranch,
                         doctor_id: dbDoc,
                         start: dbStart,
                         end: dbEnd,
                         label: dbLabel,
-                      },
-                      'Fixed daily break saved!'
-                    );
+                      }),
+                    });
+                    const d = await r.json().catch(() => ({}));
+                    if (!r.ok) {
+                      setToast(d.error || 'Could not save daily break.');
+                      return;
+                    }
+                    setBreakReport({
+                      message: d.message || 'Fixed daily break saved!',
+                      shifted: d.shifted || [],
+                      overflow: d.overflow || [],
+                    });
+                    broadcastSync();
+                    await loadAll(true);
+                    notify(d.message || 'Fixed daily break saved!');
                   }}
                   className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
                 >
@@ -1973,9 +1997,34 @@ export default function ControlPage() {
                   </div>
                 )}
 
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-black/10 bg-[#FAFAFB] px-3.5 py-2.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={autoShiftOnConflict}
+                    onChange={(e) => setAutoShiftOnConflict(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-black/20 accent-[#0F1012]"
+                  />
+                  <span className="leading-snug text-[#4F565B]">
+                    <strong className="text-[#0F1012]">Auto-shift after break/conflict:</strong> If the chosen time overlaps a break or booking, automatically slot this patient into the next free time.
+                  </span>
+                </label>
+
                 {assignError && (
                   <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-800">
-                    {assignError}
+                    <div>{assignError}</div>
+                    {suggestedSlot && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssignTime(suggestedSlot);
+                          setAssignError('');
+                          setSuggestedSlot(null);
+                        }}
+                        className="mt-2 inline-flex items-center rounded-full bg-[#0F1012] px-3 py-1 text-[11px] font-bold text-[#E3F574]"
+                      >
+                        Use Next Free Slot ({format12h(suggestedSlot)})
+                      </button>
+                    )}
                   </div>
                 )}
 

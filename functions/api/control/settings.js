@@ -1,4 +1,11 @@
-import { jsonResponse, requireAdmin } from '../../_lib/security.js';
+import { jsonResponse, requireAdmin, isSafeWebhookUrl, isSafeImageUrl, setSetting } from '../../_lib/security.js';
+
+const BLOCKED_KEYS = new Set([
+  'queue_version',
+  'clinic_closures_json',
+  'doctor_daily_breaks_json',
+  'doctor_extra_breaks_json',
+]);
 
 export async function onRequestGet({ request, env }) {
   if (!(await requireAdmin(request, env))) return jsonResponse({ error: 'Unauthorized' }, 401);
@@ -13,13 +20,29 @@ export async function onRequestGet({ request, env }) {
 
 export async function onRequestPost({ request, env }) {
   if (!(await requireAdmin(request, env))) return jsonResponse({ error: 'Unauthorized' }, 401);
-  const b = await request.json();
+  let b;
+  try { b = await request.json(); } catch { return jsonResponse({ error: 'Invalid JSON' }, 400); }
+
   if (b.settings && typeof b.settings === 'object') {
-    for (const [k, v] of Object.entries(b.settings)) {
-      await env.DB.prepare(
-        `INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, datetime('now'))
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
-      ).bind(String(k), String(v)).run();
+    for (const [rawKey, rawVal] of Object.entries(b.settings)) {
+      const k = String(rawKey).trim();
+      const v = String(rawVal ?? '').trim();
+      if (!k || BLOCKED_KEYS.has(k)) continue;
+      if (k === 'webhook_url' && !isSafeWebhookUrl(v)) {
+        return jsonResponse({ error: 'Webhook URL must be a public https:// endpoint.' }, 400);
+      }
+      if (k === 'avg_consult_mins') {
+        const n = Number(v);
+        if (Number.isNaN(n) || n < 5 || n > 120) {
+          return jsonResponse({ error: 'Average consult minutes must be between 5 and 120.' }, 400);
+        }
+      }
+      if (k.endsWith('_image') || k.endsWith('_img')) {
+        if (v && !isSafeImageUrl(v)) {
+          return jsonResponse({ error: `Invalid image URL for ${k}.` }, 400);
+        }
+      }
+      await setSetting(env, k, v);
     }
   }
   return jsonResponse({ ok: true });

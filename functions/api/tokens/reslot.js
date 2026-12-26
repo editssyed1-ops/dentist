@@ -1,10 +1,13 @@
 import {
   jsonResponse,
   getPktDateString,
-  BRANCH_HOURS,
-  timeToMins,
-  minsToTime,
+  getPktCurrentMins,
+  isSundayDate,
+  normalizeBranch,
+  getBlockedIntervals,
+  findNextFreeSlot,
   bumpQueueVersion,
+  format12h,
 } from '../../_lib/security.js';
 
 function daysBetween(dateA, dateB) {
@@ -12,16 +15,6 @@ function daysBetween(dateA, dateB) {
   const b = new Date(`${dateB}T00:00:00Z`).getTime();
   if (Number.isNaN(a) || Number.isNaN(b)) return 999;
   return Math.floor((b - a) / 86400000);
-}
-
-async function getSettingJson(env, key, fallback) {
-  try {
-    const row = await env.DB.prepare(`SELECT value FROM settings WHERE key = ?1`).bind(key).first();
-    if (!row || !row.value) return fallback;
-    return JSON.parse(row.value);
-  } catch {
-    return fallback;
-  }
 }
 
 export async function onRequestPost({ request, env }) {
@@ -39,16 +32,21 @@ export async function onRequestPost({ request, env }) {
 
   const tok = await env.DB.prepare(`SELECT * FROM tokens WHERE UPPER(token_code) = UPPER(?1)`).bind(tokenCode).first();
   if (!tok) return jsonResponse({ error: 'Token not found.' }, 404);
-  if (tok.status === 'completed') {
-    return jsonResponse({ error: 'This token is already completed.' }, 400);
+  if (['completed', 'cancelled', 'in_chair'].includes(tok.status)) {
+    return jsonResponse({ error: `Cannot re-slot a token that is already ${tok.status}.` }, 400);
   }
 
   const today = getPktDateString();
-  const [valRow, dailyBreaks, extraBreaks] = await Promise.all([
-    env.DB.prepare(`SELECT value FROM settings WHERE key = 'token_validity_days'`).first(),
-    getSettingJson(env, 'doctor_daily_breaks_json', []),
-    getSettingJson(env, 'doctor_extra_breaks_json', []),
-  ]);
+  const branch = normalizeBranch(tok.branch);
+
+  if (isSundayDate(today)) {
+    return jsonResponse(
+      { ok: false, full: true, message: `Today is Sunday (${branch} clinic is closed). Please book for the next open day.` },
+      409
+    );
+  }
+
+  const valRow = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'token_validity_days'`).first();
   const validityDays = Math.max(1, Math.min(30, Number(valRow?.value || 3) || 3));
   const ageDays = daysBetween(tok.token_date, today);
 
@@ -64,84 +62,52 @@ export async function onRequestPost({ request, env }) {
     );
   }
 
-  // Compute blocked intervals for today (bookings + daily breaks + extra breaks)
-  const branch = tok.branch === 'Model Town' ? 'Model Town' : 'DHA Phase 5';
-  const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
   const dur = Math.max(15, Number(tok.duration_min || 30) || 30);
+  const { hours, intervals, closureIntervals } = await getBlockedIntervals(env, {
+    date: today,
+    branch,
+    doctorId: tok.doctor_id,
+    excludeTokenId: tok.id,
+  });
 
-  const existing = await env.DB.prepare(
-    `SELECT assigned_time, estimated_end_time, duration_min
-     FROM tokens
-     WHERE token_date = ?1 AND branch = ?2 AND id != ?3
-       AND status IN ('waiting', 'in_chair')
-       AND assigned_time IS NOT NULL AND assigned_time != ''`
-  ).bind(today, branch, tok.id).all();
-
-  const blocked = [];
-  for (const r of existing.results || []) {
-    const s = timeToMins(r.assigned_time);
-    const d = Number(r.duration_min || 30) || 30;
-    const e = r.estimated_end_time ? timeToMins(r.estimated_end_time) : s !== null ? s + d : null;
-    if (s !== null && e !== null) blocked.push({ start: s, end: e });
-  }
-  for (const br of Array.isArray(dailyBreaks) ? dailyBreaks : []) {
-    if (br.enabled && br.branch === branch && (br.doctor_id === 'all' || String(br.doctor_id) === String(tok.doctor_id))) {
-      const s = timeToMins(br.start);
-      const e = timeToMins(br.end);
-      if (s !== null && e !== null) blocked.push({ start: s, end: e });
-    }
-  }
-  for (const br of Array.isArray(extraBreaks) ? extraBreaks : []) {
-    if (br.date === today && br.branch === branch && (br.doctor_id === 'all' || String(br.doctor_id) === String(tok.doctor_id))) {
-      const s = timeToMins(br.start);
-      const e = timeToMins(br.end);
-      if (s !== null && e !== null) blocked.push({ start: s, end: e });
-    }
-  }
-
-  blocked.sort((a, c) => a.start - c.start);
-
-  let cursor = hours.openMin;
-  let assignedStart = null;
-  for (const iv of blocked) {
-    if (iv.start - cursor >= dur) {
-      assignedStart = cursor;
-      break;
-    }
-    if (iv.end > cursor) cursor = iv.end;
-  }
-  if (assignedStart === null && hours.closeMin - cursor >= dur) {
-    assignedStart = cursor;
-  }
-
-  if (assignedStart === null) {
+  const fullClosure = closureIntervals.find((c) => c.full_day);
+  if (fullClosure) {
     return jsonResponse(
-      {
-        ok: false,
-        full: true,
-        message: 'No free slot is available today. Please book a new token for the next day.',
-      },
+      { ok: false, full: true, message: `${branch} clinic is closed today (${fullClosure.token_code}). Please book for the next day.` },
       409
     );
   }
 
-  const assignedTime = minsToTime(assignedStart);
-  const estimatedEndTime = minsToTime(assignedStart + dur);
+  // Round current PKT time UP to the next 5-minute mark so late-comers NEVER get slotted into the past!
+  const nowMins = Math.ceil(getPktCurrentMins() / 5) * 5;
+  const minStart = Math.max(hours.openMin, nowMins);
+
+  const next = findNextFreeSlot(intervals, hours.openMin, hours.closeMin, dur, minStart);
+  if (!next) {
+    return jsonResponse(
+      {
+        ok: false,
+        full: true,
+        message: 'No free slot is available for the rest of today. Please book a new token for the next day.',
+      },
+      409
+    );
+  }
 
   await env.DB.prepare(
     `UPDATE tokens
      SET token_date = ?1, status = 'waiting', assigned_time = ?2, estimated_end_time = ?3,
          accepted_at = datetime('now'), updated_at = datetime('now')
      WHERE id = ?4`
-  ).bind(today, assignedTime, estimatedEndTime, tok.id).run();
+  ).bind(today, next.assigned_time, next.estimated_end_time, tok.id).run();
 
   await bumpQueueVersion(env);
   return jsonResponse({
     ok: true,
     token_code: tok.token_code,
     token_date: today,
-    assigned_time: assignedTime,
-    estimated_end_time: estimatedEndTime,
-    message: `Your token has been slotted for today at ${assignedTime}!`,
+    assigned_time: next.assigned_time,
+    estimated_end_time: next.estimated_end_time,
+    message: `Your token has been slotted for today at ${format12h(next.assigned_time)} – ${format12h(next.estimated_end_time)}!`,
   });
 }

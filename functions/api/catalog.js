@@ -1,10 +1,11 @@
-import { jsonResponse, getPktDateString, formatTokenCode } from '../_lib/security.js';
+import { jsonResponse, getPktDateString, getPktCurrentMins, formatTokenCode, timeToMins } from '../_lib/security.js';
 
 export async function onRequestGet({ env }) {
   if (!env.DB) {
     return jsonResponse({ error: 'D1 database binding (DB) is not configured.' }, 500);
   }
   const today = getPktDateString();
+  const nowMins = getPktCurrentMins();
 
   const [doctorsRes, servicesRes, settingsRes, queueStatsRes, inChairRes] = await Promise.all([
     env.DB.prepare(
@@ -36,7 +37,15 @@ export async function onRequestGet({ env }) {
   try {
     const parsed = JSON.parse(settings.clinic_closures_json || '[]');
     if (Array.isArray(parsed)) {
-      closures = parsed.filter((c) => c && c.active && c.end_date >= today);
+      closures = parsed.filter((c) => {
+        if (!c || !c.active) return false;
+        if (c.end_date > today) return true;
+        if (c.end_date === today) {
+          const endM = c.end_time ? timeToMins(c.end_time) : 23 * 60 + 59;
+          return endM === null || endM > nowMins;
+        }
+        return false;
+      });
     }
   } catch {
     closures = [];

@@ -1,4 +1,4 @@
-import { jsonResponse, hashPassword, normalizePkPhone, randomTokenHex, sha256Hex, makeSessionCookie } from '../../_lib/security.js';
+import { jsonResponse, hashPassword, normalizePkPhone, isValidPkPhone, isValidEmail, randomTokenHex, sha256Hex, makeSessionCookie } from '../../_lib/security.js';
 
 export async function onRequestPost({ request, env }) {
   if (!env.DB) return jsonResponse({ error: 'D1 database binding (DB) is not configured.' }, 500);
@@ -9,8 +9,11 @@ export async function onRequestPost({ request, env }) {
   const email = b.email ? String(b.email).trim().toLowerCase() : null;
   const password = String(b.password || '');
 
-  if (!fullName || phone.length < 10 || password.length < 6) {
-    return jsonResponse({ error: 'Name, valid phone, and password (6+ chars) are required.' }, 400);
+  if (!fullName || !isValidPkPhone(phone) || password.length < 6) {
+    return jsonResponse({ error: 'Name, valid Pakistani phone, and password (6+ chars) are required.' }, 400);
+  }
+  if (email && !isValidEmail(email)) {
+    return jsonResponse({ error: 'Please enter a valid email address.' }, 400);
   }
 
   try {

@@ -961,3 +961,67 @@ export async function requireBranchOrOwner(request, env, requestedBranch = null)
   }
   return sess;
 }
+
+export function getSlotFloorForDate(dateStr, hours, nowMinsOverride = null) {
+  const today = getPktDateString();
+  if (dateStr < today) {
+    return {
+      closed: true,
+      isPastDate: true,
+      isEndedToday: false,
+      floorMin: hours.closeMin,
+      nowRounded: null,
+      reason: 'Past date — cannot assign slots.',
+    };
+  }
+  if (dateStr === today) {
+    const rawNow = nowMinsOverride !== null ? nowMinsOverride : getPktCurrentMins();
+    const nowRounded = Math.ceil(rawNow / 5) * 5;
+    if (nowRounded >= hours.closeMin) {
+      return {
+        closed: true,
+        isPastDate: false,
+        isEndedToday: true,
+        floorMin: hours.closeMin,
+        nowRounded,
+        reason: `Today's clinic hours (${hours.label}) have already ended.`,
+      };
+    }
+    return {
+      closed: false,
+      isPastDate: false,
+      isEndedToday: false,
+      floorMin: Math.max(hours.openMin, nowRounded),
+      nowRounded,
+      reason: '',
+    };
+  }
+  return {
+    closed: false,
+    isPastDate: false,
+    isEndedToday: false,
+    floorMin: hours.openMin,
+    nowRounded: null,
+    reason: '',
+  };
+}
+
+export function addDaysToDateStr(dateStr, days) {
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export async function findNextOpenDate(env, startDate, branch, maxLookahead = 14) {
+  let candidate = startDate;
+  for (let i = 0; i < maxLookahead; i++) {
+    if (!isSundayDate(candidate)) {
+      const closures = await getClosureIntervalsForDate(env, candidate, branch);
+      if (!closures.find((c) => c.full_day)) {
+        return candidate;
+      }
+    }
+    candidate = addDaysToDateStr(candidate, 1);
+  }
+  return candidate;
+}

@@ -13,6 +13,10 @@ import {
   isValidDateStr,
   isSundayDate,
   getClosureIntervalsForDate,
+  BRANCH_HOURS,
+  getSlotFloorForDate,
+  addDaysToDateStr,
+  findNextOpenDate,
 } from '../_lib/security.js';
 
 export async function onRequestPost(context) {
@@ -32,7 +36,8 @@ export async function onRequestPost(context) {
   const email = body.email ? String(body.email).trim().toLowerCase() : null;
   const branch = normalizeBranch(body.branch);
   const today = getPktDateString();
-  const tokenDate = body.token_date ? String(body.token_date).trim() : today;
+  let tokenDate = body.token_date ? String(body.token_date).trim() : today;
+  let autoAdvancedDate = false;
 
   if (!name || !isValidPkPhone(phone)) {
     return jsonResponse({ error: 'Valid name and Pakistani phone number are required.' }, 400);
@@ -45,6 +50,20 @@ export async function onRequestPost(context) {
   }
   if (tokenDate < today) {
     return jsonResponse({ error: 'Cannot book a token for a past date.' }, 400);
+  }
+  // If booking for TODAY after clinic closing hours (e.g. 11:45 PM), auto-advance reservation to the next open clinic day
+  // so the patient STILL gets a real sequential token number instead of an impossible expired same-day slot!
+  const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
+  if (tokenDate === today) {
+    const todayFloor = getSlotFloorForDate(today, hours);
+    if (todayFloor.isEndedToday && !body.token_date) {
+      tokenDate = await findNextOpenDate(env, addDaysToDateStr(today, 1), branch);
+      autoAdvancedDate = true;
+    } else if (todayFloor.isEndedToday && body.token_date) {
+      const nextOpen = await findNextOpenDate(env, addDaysToDateStr(today, 1), branch);
+      tokenDate = nextOpen;
+      autoAdvancedDate = true;
+    }
   }
   if (isSundayDate(tokenDate)) {
     return jsonResponse({ error: `Clinic is closed on Sundays (${tokenDate}). Please choose Monday–Saturday.` }, 409);

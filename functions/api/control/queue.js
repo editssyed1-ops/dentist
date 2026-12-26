@@ -22,6 +22,7 @@ import {
   getNonBookingBlocks,
   rippleRescheduleAfter,
   getPktCurrentMins,
+  getSlotFloorForDate,
   BRANCH_HOURS,
 } from '../../_lib/security.js';
 
@@ -213,7 +214,8 @@ export async function onRequestPost(context) {
       excludeTokenId: tok.id,
     });
 
-    // Full-day closure / Sunday check
+    // Full-day closure / Sunday / Past-date / Already-closed-today check
+    const floor = getSlotFloorForDate(tok.token_date, hours);
     if (isSundayDate(tok.token_date)) {
       return jsonResponse({ error: `${tok.token_date} is Sunday — ${branch} clinic is closed.` }, 409);
     }
@@ -221,6 +223,12 @@ export async function onRequestPost(context) {
     if (fullClosure) {
       return jsonResponse(
         { error: `${branch} clinic is closed on ${tok.token_date} for "${fullClosure.token_code}".` },
+        409
+      );
+    }
+    if (floor.closed) {
+      return jsonResponse(
+        { error: `${floor.reason} You cannot assign a time for ${tok.token_date}. Move this token to the next open day instead.` },
         409
       );
     }
@@ -232,6 +240,12 @@ export async function onRequestPost(context) {
 
     // Helper: detect exact conflict reason
     const detectConflict = (s, e) => {
+      if (floor.nowRounded !== null && s < floor.nowRounded) {
+        return {
+          kind: 'past_time',
+          message: `${format12h(minsToTime(s))} has already passed today (current PKT time is ${format12h(minsToTime(floor.nowRounded))}). Choose a future slot.`,
+        };
+      }
       if (s < hours.openMin || e > hours.closeMin) {
         return {
           kind: 'hours',
@@ -265,11 +279,11 @@ export async function onRequestPost(context) {
     if (conflict) {
       const nextFree = findNextFreeSlot(
         intervals,
-        hours.openMin,
+        floor.floorMin,
         hours.closeMin,
         durationMin,
-        Math.max(hours.openMin, finalStart)
-      ) || findNextFreeSlot(intervals, hours.openMin, hours.closeMin, durationMin, hours.openMin);
+        Math.max(floor.floorMin, finalStart)
+      ) || findNextFreeSlot(intervals, floor.floorMin, hours.closeMin, durationMin, floor.floorMin);
 
       if (b.auto_shift && nextFree) {
         finalStart = nextFree.startMin;
@@ -616,10 +630,12 @@ export async function onRequestPost(context) {
     }
 
     // Also respect currently in_chair patient end time if re-slotting onto today
-    let chairFloorMin = hours.openMin;
+    const reslotFloor = getSlotFloorForDate(targetDate, hours);
+    if (reslotFloor.closed) {
+      return jsonResponse({ error: `${reslotFloor.reason} Please pick tomorrow or the next open day.` }, 409);
+    }
+    let chairFloorMin = reslotFloor.floorMin;
     if (targetDate === today) {
-      const nowRounded = Math.ceil(getPktCurrentMins() / 5) * 5;
-      chairFloorMin = Math.max(chairFloorMin, nowRounded);
       try {
         const chair = tok.doctor_id
           ? await env.DB.prepare(
@@ -642,6 +658,12 @@ export async function onRequestPost(context) {
       const requested = timeToMins(b.custom_time);
       if (requested === null) {
         return jsonResponse({ error: 'Please select a valid custom time to insert this patient.' }, 400);
+      }
+      if (reslotFloor.nowRounded !== null && requested < reslotFloor.nowRounded) {
+        return jsonResponse(
+          { error: `${format12h(minsToTime(requested))} has already passed today (PKT). Choose a future slot.` },
+          409
+        );
       }
       if (requested < hours.openMin || requested + dur > hours.closeMin) {
         return jsonResponse({ error: `Chosen slot must fit inside ${branch} hours (${hours.label}).` }, 409);

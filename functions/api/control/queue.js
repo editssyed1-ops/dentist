@@ -169,8 +169,14 @@ export async function onRequestPost(context) {
   if (b.action === 'accept' && b.id) {
     const tok = await env.DB.prepare(`SELECT * FROM tokens WHERE id = ?1`).bind(Number(b.id)).first();
     if (!tok) return jsonResponse({ error: 'Token not found' }, 404);
-    if (tok.status === 'completed' || tok.status === 'cancelled') {
-      return jsonResponse({ error: `Cannot schedule a ${tok.status} token.` }, 400);
+    if (tok.status !== 'waiting') {
+      const hint =
+        tok.status === 'in_chair'
+          ? 'Patient is already in chair. Use +15m / +30m Extend instead of changing start time.'
+          : tok.status === 'no_show'
+          ? 'Patient is in the Late / Absent list. Use Token Rules -> Re-Slot instead.'
+          : `Token is already ${tok.status} and its time slot is locked.`;
+      return jsonResponse({ error: hint }, 409);
     }
 
     let assignedTime = String(b.assigned_time || '').trim();
@@ -375,6 +381,17 @@ export async function onRequestPost(context) {
     if (!allowed.includes(b.status)) return jsonResponse({ error: 'Invalid status' }, 400);
     const tok = await env.DB.prepare(`SELECT * FROM tokens WHERE id = ?1`).bind(Number(b.id)).first();
     if (!tok) return jsonResponse({ error: 'Token not found' }, 404);
+
+    // Strict irreversible state machine guards
+    if (tok.status === 'completed' && b.status !== 'completed') {
+      return jsonResponse({ error: 'Completed tokens are locked and cannot be moved back into the queue.' }, 409);
+    }
+    if (tok.status === 'cancelled' && b.status !== 'cancelled') {
+      return jsonResponse({ error: 'Cancelled tokens are locked. Book a new token instead.' }, 409);
+    }
+    if (tok.status === 'no_show' && b.status === 'in_chair') {
+      return jsonResponse({ error: 'Late/Absent patients must be re-slotted first before calling into chair.' }, 409);
+    }
 
     if (b.status === 'in_chair') {
       await env.DB.prepare(

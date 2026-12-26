@@ -318,8 +318,9 @@ export default function ControlPage() {
       const r = await fetch(`/api/control/slots?${qs.toString()}`, { cache: 'no-store' });
       const d = await r.json().catch(() => null);
       setSlotsData(d);
-      if (d?.free_windows?.[0]?.start && !tok.assigned_time) {
-        setAssignTime(d.free_windows[0].start);
+      if (!tok.assigned_time) {
+        if (d?.suggested_start) setAssignTime(d.suggested_start);
+        else if (d?.free_windows?.[0]?.start) setAssignTime(d.free_windows[0].start);
       }
     } finally {
       setSlotsLoading(false);
@@ -783,12 +784,14 @@ export default function ControlPage() {
                                   <Receipt className="h-3 w-3" />
                                   View
                                 </button>
-                                <button
-                                  onClick={() => openAcceptModal(t)}
-                                  className="rounded-full border border-[#0F1012] px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-[#0F1012] hover:text-white"
-                                >
-                                  {t.assigned_time ? 'Time' : 'Accept'}
-                                </button>
+                                {t.status === 'waiting' && (
+                                  <button
+                                    onClick={() => openAcceptModal(t)}
+                                    className="rounded-full border border-[#0F1012] px-3 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-[#0F1012] hover:text-white"
+                                  >
+                                    {t.assigned_time ? 'Time' : 'Accept'}
+                                  </button>
+                                )}
                                 {isNextCallable ? (
                                   <>
                                     <button
@@ -813,13 +816,24 @@ export default function ControlPage() {
                                       Late
                                     </button>
                                     <button
-                                      onClick={() =>
+                                      onClick={() => {
+                                        const activeInBranch = tokens.find(
+                                          (x) => x.status === 'in_chair' && x.branch === t.branch
+                                        );
+                                        if (
+                                          activeInBranch &&
+                                          !window.confirm(
+                                            `${activeInBranch.token_code} (${activeInBranch.patient_name}) is still in chair at ${t.branch}. Mark it Done and call ${t.token_code}?`
+                                          )
+                                        ) {
+                                          return;
+                                        }
                                         post('/api/control/queue', {
                                           action: 'status',
                                           id: t.id,
                                           status: 'in_chair',
-                                        }, `Called ${t.token_code}`)
-                                      }
+                                        }, `Called ${t.token_code}`);
+                                      }}
                                       className="rounded-full bg-[#0F1012] px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800"
                                     >
                                       Call
@@ -851,6 +865,14 @@ export default function ControlPage() {
                                 ) : t.status === 'waiting' ? (
                                   <span className="rounded-full bg-neutral-100 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-500">
                                     Queued
+                                  </span>
+                                ) : t.status === 'completed' ? (
+                                  <span className="rounded-full bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700">
+                                    Locked
+                                  </span>
+                                ) : t.status === 'cancelled' ? (
+                                  <span className="rounded-full bg-neutral-100 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-500">
+                                    Cancelled
                                   </span>
                                 ) : null}
                               </div>

@@ -55,6 +55,7 @@ export default function ControlPage() {
   const [toast, setToast] = useState('');
 
   const [tokens, setTokens] = useState<any[]>([]);
+  const [lateTokens, setLateTokens] = useState<any[]>([]);
   const [allTokens, setAllTokens] = useState<any[]>([]);
   const [historySearch, setHistorySearch] = useState('');
   const [viewTarget, setViewTarget] = useState<any>(null);
@@ -92,6 +93,11 @@ export default function ControlPage() {
   const [ebEnd, setEbEnd] = useState('16:00');
   const [ebLabel, setEbLabel] = useState('Extra Break');
   const [reslotCode, setReslotCode] = useState('');
+  const [reslotMode, setReslotMode] = useState<'next_free' | 'custom_insert'>('next_free');
+  const [reslotDate, setReslotDate] = useState(() => new Date(Date.now() + 5 * 3600000).toISOString().slice(0, 10));
+  const [reslotTime, setReslotTime] = useState('18:30');
+  const [reslotDur, setReslotDur] = useState('30');
+  const [reslotAllowExpired, setReslotAllowExpired] = useState(false);
   const [reslotMsg, setReslotMsg] = useState<{ text: string; type: 'ok' | 'warn' | 'err' } | null>(null);
   const [breakReport, setBreakReport] = useState('');
 
@@ -163,6 +169,7 @@ export default function ControlPage() {
           fetch('/api/control/operations', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]);
         setTokens(q.tokens || []);
+        setLateTokens(q.late_tokens || []);
         setAllTokens(qAll.tokens || []);
         setDoctors(d.doctors || []);
         setServices(s.services || []);
@@ -621,8 +628,55 @@ export default function ControlPage() {
                 {inChair?.token_code || 'None'}
               </div>
               <div className="mt-1 text-[11px] text-neutral-400">
-                {inChair ? `${inChair.patient_name} · ${inChair.branch}` : 'Ready to call next'}
+                {inChair ? `${inChair.patient_name} · ${inChair.branch}${inChair.estimated_end_time ? ` (until ${format12h(inChair.estimated_end_time)})` : ''}` : 'Ready to call next'}
               </div>
+              {inChair && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const r = await fetch('/api/control/queue', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'extend_chair', id: inChair.id, extra_min: 15 }),
+                      });
+                      const d = await r.json().catch(() => ({}));
+                      notify(d.message || d.error || 'Extended!');
+                      broadcastSync();
+                      loadAll(true);
+                    }}
+                    className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-[#E3F574] transition hover:bg-white/25"
+                  >
+                    +15m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const r = await fetch('/api/control/queue', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ action: 'extend_chair', id: inChair.id, extra_min: 30 }),
+                      });
+                      const d = await r.json().catch(() => ({}));
+                      notify(d.message || d.error || 'Extended!');
+                      broadcastSync();
+                      loadAll(true);
+                    }}
+                    className="rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-[#E3F574] transition hover:bg-white/25"
+                  >
+                    +30m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      post('/api/control/queue', { action: 'status', id: inChair.id, status: 'completed' }, `${inChair.token_code} completed!`)
+                    }
+                    className="rounded-full bg-[#E3F574] px-2.5 py-1 text-[10px] font-extrabold text-[#0F1012]"
+                  >
+                    Done
+                  </button>
+                </div>
+              )}
             </div>
             <div className="rounded-[24px] bg-white p-5 shadow-sm">
               <div className="text-xs text-[#646B70]">Waiting</div>
@@ -661,9 +715,25 @@ export default function ControlPage() {
                         </td>
                       </tr>
                     ) : (
-                      tokens.map((t) => {
+                      (() => {
+                        const nextCallableByBranch: Record<string, number> = {};
+                        const waitingSorted = [...tokens]
+                          .filter((x) => x.status === 'waiting')
+                          .sort((a, b) => {
+                            const ta = a.assigned_time || '99:99';
+                            const tb = b.assigned_time || '99:99';
+                            if (ta !== tb) return ta < tb ? -1 : 1;
+                            return Number(a.seq_number || 0) - Number(b.seq_number || 0);
+                          });
+                        waitingSorted.forEach((w) => {
+                          if (!nextCallableByBranch[w.branch]) nextCallableByBranch[w.branch] = w.id;
+                        });
+                        return tokens.map((t) => {
+                        const isNextCallable = t.status === 'waiting' && nextCallableByBranch[t.branch] === t.id;
                         const statusLabel =
-                          t.status === 'waiting' && t.accepted_at
+                          t.status === 'no_show'
+                            ? 'Late / Absent'
+                            : t.status === 'waiting' && t.accepted_at
                             ? 'Accepted'
                             : String(t.status).replace('_', ' ');
                         const statusStyle =
@@ -671,6 +741,8 @@ export default function ControlPage() {
                             ? 'bg-emerald-100 text-emerald-800'
                             : t.status === 'in_chair'
                             ? 'bg-[#0F1012] text-white'
+                            : t.status === 'no_show'
+                            ? 'bg-amber-100 text-amber-800'
                             : t.accepted_at
                             ? 'bg-[#E3F574] text-[#0F1012]'
                             : 'bg-neutral-100 text-neutral-700';
@@ -717,23 +789,76 @@ export default function ControlPage() {
                                 >
                                   {t.assigned_time ? 'Time' : 'Accept'}
                                 </button>
-                                <button
-                                  onClick={() =>
-                                    post('/api/control/queue', {
-                                      action: 'status',
-                                      id: t.id,
-                                      status: 'in_chair',
-                                    }, `Called ${t.token_code}`)
-                                  }
-                                  className="rounded-full bg-[#0F1012] px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800"
-                                >
-                                  Call
-                                </button>
+                                {isNextCallable ? (
+                                  <>
+                                    <button
+                                      onClick={async () => {
+                                        const r = await fetch('/api/control/queue', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            action: 'mark_late_and_next',
+                                            id: t.id,
+                                            call_next: true,
+                                          }),
+                                        });
+                                        const d = await r.json().catch(() => ({}));
+                                        notify(d.message || d.error || 'Moved to Late List.');
+                                        broadcastSync();
+                                        loadAll(true);
+                                      }}
+                                      className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
+                                      title="Mark absent/late & call next"
+                                    >
+                                      Late
+                                    </button>
+                                    <button
+                                      onClick={() =>
+                                        post('/api/control/queue', {
+                                          action: 'status',
+                                          id: t.id,
+                                          status: 'in_chair',
+                                        }, `Called ${t.token_code}`)
+                                      }
+                                      className="rounded-full bg-[#0F1012] px-3 py-1.5 text-xs font-bold text-white hover:bg-neutral-800"
+                                    >
+                                      Call
+                                    </button>
+                                  </>
+                                ) : t.status === 'in_chair' ? (
+                                  <button
+                                    onClick={() =>
+                                      post('/api/control/queue', {
+                                        action: 'status',
+                                        id: t.id,
+                                        status: 'completed',
+                                      }, `${t.token_code} completed!`)
+                                    }
+                                    className="rounded-full bg-[#E3F574] px-3 py-1.5 text-xs font-extrabold text-[#0F1012]"
+                                  >
+                                    Done
+                                  </button>
+                                ) : t.status === 'no_show' ? (
+                                  <button
+                                    onClick={() => {
+                                      setReslotCode(t.token_code);
+                                      setTab('rules');
+                                    }}
+                                    className="rounded-full bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-200"
+                                  >
+                                    Re-Slot
+                                  </button>
+                                ) : t.status === 'waiting' ? (
+                                  <span className="rounded-full bg-neutral-100 px-2.5 py-1.5 text-[11px] font-semibold text-neutral-500">
+                                    Queued
+                                  </span>
+                                ) : null}
                               </div>
                             </td>
                           </tr>
                         );
-                      })
+                      });
+                      })()
                     )}
                   </tbody>
                 </table>
@@ -1365,43 +1490,160 @@ export default function ControlPage() {
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setReslotMsg(null);
-                  const r = await fetch('/api/tokens/reslot', {
+                  const r = await fetch('/api/control/queue', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ token_code: reslotCode.trim() }),
+                    body: JSON.stringify({
+                      action: 'reslot_manual',
+                      token_code: reslotCode.trim(),
+                      mode: reslotMode,
+                      target_date: reslotDate,
+                      custom_time: reslotMode === 'custom_insert' ? reslotTime : undefined,
+                      duration_min: Number(reslotDur) || 30,
+                      allow_expired: reslotAllowExpired,
+                    }),
                   });
                   const d = await r.json().catch(() => ({}));
                   if (r.ok) {
-                    setReslotMsg({ text: `${d.token_code} re-slotted for today at ${format12h(d.assigned_time)}!`, type: 'ok' });
+                    const shiftedTxt =
+                      d.shifted?.length > 0
+                        ? ' Shifted: ' + d.shifted.map((x: any) => `${x.token_code} → ${format12h(x.to)}`).join(', ')
+                        : '';
+                    const ovTxt =
+                      d.overflow?.length > 0
+                        ? ` (${d.overflow.length} token(s) overflowed past closing time!)`
+                        : '';
+                    setReslotMsg({ text: `${d.message || 'Re-slotted!'}${shiftedTxt}${ovTxt}`, type: d.overflow?.length ? 'warn' : 'ok' });
                     setReslotCode('');
                     broadcastSync();
                     loadAll(true);
                   } else if (d.full) {
-                    setReslotMsg({ text: d.message || 'Clinic full today — patient must book next day.', type: 'warn' });
+                    setReslotMsg({ text: d.error || d.message || 'Clinic full — pick next day or use Custom Insert.', type: 'warn' });
                   } else {
-                    setReslotMsg({ text: d.message || d.error || 'Could not re-slot token.', type: 'err' });
+                    setReslotMsg({ text: d.error || d.message || 'Could not re-slot token.', type: 'err' });
                   }
                 }}
                 className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
               >
                 <div>
-                  <div className="text-sm font-extrabold">Re-Slot a Late-Comer Token</div>
+                  <div className="text-sm font-extrabold">Late Patients List &amp; Flexible Re-Slot</div>
                   <p className="mt-1 text-xs text-[#646B70]">
-                    Enter a missed token code (e.g. DL 23-12-001). If within validity days, it automatically grabs the earliest free slot today.
+                    Absent/skipped patients appear automatically in this dropdown. Slot them into the next free time, or insert at a custom time to auto-push later bookings forward.
                   </p>
                 </div>
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <input
-                    required
-                    value={reslotCode}
-                    onChange={(e) => setReslotCode(e.target.value)}
-                    placeholder="DL DD-MM-001"
-                    className="flex-1 rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
-                  />
-                  <button className="rounded-full bg-[#E3F574] px-6 py-3 text-xs font-extrabold text-[#0F1012]">
-                    Assign Free Slot
-                  </button>
+
+                {/* Auto-populated Late Patients Dropdown */}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#646B70]">
+                      Select Late / Absent Patient ({lateTokens.length})
+                    </label>
+                    <select
+                      value={lateTokens.some((lt) => lt.token_code === reslotCode) ? reslotCode : ''}
+                      onChange={(e) => {
+                        if (e.target.value) setReslotCode(e.target.value);
+                      }}
+                      className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none"
+                    >
+                      <option value="">
+                        {lateTokens.length > 0 ? 'Choose a late patient...' : 'No late patients right now'}
+                      </option>
+                      {lateTokens.map((lt) => (
+                        <option key={lt.id} value={lt.token_code}>
+                          {lt.token_code} — {lt.patient_name} ({lt.token_date}{lt.is_expired ? ' · Expired' : ''})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#646B70]">
+                      Or Enter Token Code Manually
+                    </label>
+                    <input
+                      required
+                      value={reslotCode}
+                      onChange={(e) => setReslotCode(e.target.value)}
+                      placeholder="DL DD-MM-001"
+                      className="w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-sm font-semibold outline-none"
+                    />
+                  </div>
                 </div>
+
+                {/* Target Date, Mode & Duration */}
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#646B70]">
+                      Target Date
+                    </label>
+                    <input
+                      type="date"
+                      value={reslotDate}
+                      onChange={(e) => setReslotDate(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 px-3.5 py-2.5 text-sm font-semibold outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#646B70]">
+                      Slot Mode
+                    </label>
+                    <select
+                      value={reslotMode}
+                      onChange={(e) => setReslotMode(e.target.value as 'next_free' | 'custom_insert')}
+                      className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none"
+                    >
+                      <option value="next_free">Next Free Slot (After Current Chair)</option>
+                      <option value="custom_insert">Custom Time (Auto-Push Others)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#646B70]">
+                      Duration
+                    </label>
+                    <select
+                      value={reslotDur}
+                      onChange={(e) => setReslotDur(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none"
+                    >
+                      <option value="15">15 mins</option>
+                      <option value="30">30 mins</option>
+                      <option value="45">45 mins</option>
+                      <option value="60">60 mins</option>
+                      <option value="90">90 mins</option>
+                    </select>
+                  </div>
+                </div>
+
+                {reslotMode === 'custom_insert' && (
+                  <div className="rounded-2xl border border-black/10 bg-[#FAFAFB] p-4">
+                    <label className="mb-1.5 block text-xs font-bold text-[#0F1012]">
+                      Insert Time (Everyone booked at or after this time will automatically push forward)
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={reslotTime}
+                      onChange={(e) => setReslotTime(e.target.value)}
+                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-2.5 text-sm font-semibold outline-none sm:w-56"
+                    />
+                  </div>
+                )}
+
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-[#5A6266]">
+                  <input
+                    type="checkbox"
+                    checked={reslotAllowExpired}
+                    onChange={(e) => setReslotAllowExpired(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[#0F1012]"
+                  />
+                  Override validity limit if this token is expired
+                </label>
+
+                <button className="w-full rounded-full bg-[#E3F574] px-6 py-3.5 text-xs font-extrabold text-[#0F1012] sm:w-auto">
+                  {reslotMode === 'custom_insert'
+                    ? 'Insert & Auto-Adjust Queue'
+                    : 'Assign Next Free Slot'}
+                </button>
+
                 {reslotMsg && (
                   <div
                     className={`rounded-xl border p-3 text-xs font-semibold ${

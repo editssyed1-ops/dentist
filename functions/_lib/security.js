@@ -719,3 +719,106 @@ export async function issueNextToken(env, context, {
   }
   return created;
 }
+
+/**
+ * Returns only break & closure intervals (no token bookings) for a date/branch/doctor.
+ */
+export async function getNonBookingBlocks(env, { date, branch, doctorId = null }) {
+  const cleanBranch = normalizeBranch(branch);
+  const docIdStr = doctorId !== null && doctorId !== undefined && String(doctorId) !== '' && String(doctorId) !== 'all'
+    ? String(doctorId)
+    : '';
+  const [dailyBreaks, extraBreaks, closureIntervals] = await Promise.all([
+    getSettingJson(env, 'doctor_daily_breaks_json', []),
+    getSettingJson(env, 'doctor_extra_breaks_json', []),
+    getClosureIntervalsForDate(env, date, cleanBranch),
+  ]);
+  const out = [...closureIntervals];
+  for (const br of Array.isArray(dailyBreaks) ? dailyBreaks : []) {
+    if (!br || !br.enabled || br.branch !== cleanBranch) continue;
+    if (br.doctor_id !== 'all' && docIdStr && String(br.doctor_id) !== docIdStr) continue;
+    const s = timeToMins(br.start);
+    const e = timeToMins(br.end);
+    if (s !== null && e !== null && e > s) out.push({ start: s, end: e, kind: 'break', token_code: br.label || 'Daily Break' });
+  }
+  for (const br of Array.isArray(extraBreaks) ? extraBreaks : []) {
+    if (!br || br.date !== date || br.branch !== cleanBranch) continue;
+    if (br.doctor_id !== 'all' && docIdStr && String(br.doctor_id) !== docIdStr) continue;
+    const s = timeToMins(br.start);
+    const e = timeToMins(br.end);
+    if (s !== null && e !== null && e > s) out.push({ start: s, end: e, kind: 'break', token_code: br.label || 'Extra Break' });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Ripple-reschedules every waiting assigned token for a doctor/branch/date whose slot
+ * starts BEFORE anchorEndMin (or collides with any break, closure, or earlier shifted token).
+ * Guarantees zero overlaps and preserves queue order.
+ */
+export async function rippleRescheduleAfter(env, { date, branch, doctorId = null, anchorEndMin, excludeTokenId = null }) {
+  const cleanBranch = normalizeBranch(branch);
+  const hours = BRANCH_HOURS[cleanBranch] || BRANCH_HOURS['DHA Phase 5'];
+  const docIdNum = doctorId && Number(doctorId) > 0 ? Number(doctorId) : null;
+
+  const [nonBookingBlocks, waitingRes] = await Promise.all([
+    getNonBookingBlocks(env, { date, branch: cleanBranch, doctorId: docIdNum }),
+    docIdNum
+      ? env.DB.prepare(
+          `SELECT id, token_code, assigned_time, estimated_end_time, duration_min
+           FROM tokens
+           WHERE token_date = ?1 AND branch = ?2 AND doctor_id = ?3
+             AND status = 'waiting' AND assigned_time IS NOT NULL AND assigned_time != ''
+           ORDER BY assigned_time ASC, seq_number ASC`
+        ).bind(date, cleanBranch, docIdNum).all()
+      : env.DB.prepare(
+          `SELECT id, token_code, assigned_time, estimated_end_time, duration_min
+           FROM tokens
+           WHERE token_date = ?1 AND branch = ?2
+             AND status = 'waiting' AND assigned_time IS NOT NULL AND assigned_time != ''
+           ORDER BY assigned_time ASC, seq_number ASC`
+        ).bind(date, cleanBranch).all(),
+  ]);
+
+  let cursor = Math.max(hours.openMin, anchorEndMin);
+  const occupied = [...nonBookingBlocks];
+  const shifted = [];
+  const overflow = [];
+
+  for (const tok of waitingRes.results || []) {
+    if (excludeTokenId && Number(tok.id) === Number(excludeTokenId)) continue;
+    const tStart = timeToMins(tok.assigned_time);
+    const tDur = Math.max(15, Number(tok.duration_min || 30) || 30);
+    const tEnd = tok.estimated_end_time ? timeToMins(tok.estimated_end_time) : tStart !== null ? tStart + tDur : null;
+    if (tStart === null || tEnd === null) continue;
+
+    // Only push forward tokens that overlap the anchorEndMin or collide with occupied intervals
+    const collidesAnchor = tStart < cursor;
+    const collidesBlock = occupied.some((iv) => tStart < iv.end && tEnd > iv.start);
+
+    if (!collidesAnchor && !collidesBlock && tEnd <= hours.closeMin) {
+      occupied.push({ start: tStart, end: tEnd, kind: 'booking' });
+      cursor = Math.max(cursor, tEnd);
+      continue;
+    }
+
+    const minStart = Math.max(cursor, tStart);
+    const next = findNextFreeSlot(occupied, hours.openMin, hours.closeMin, tDur, minStart);
+    if (!next) {
+      overflow.push({ token_code: tok.token_code, old_time: tok.assigned_time });
+    } else {
+      await env.DB.prepare(
+        `UPDATE tokens SET assigned_time = ?1, estimated_end_time = ?2, updated_at = datetime('now') WHERE id = ?3`
+      ).bind(next.assigned_time, next.estimated_end_time, tok.id).run();
+      occupied.push({ start: next.startMin, end: next.endMin, kind: 'booking' });
+      cursor = Math.max(cursor, next.endMin);
+      shifted.push({
+        token_code: tok.token_code,
+        from: tok.assigned_time,
+        to: next.assigned_time,
+      });
+    }
+  }
+
+  return { shifted, overflow };
+}

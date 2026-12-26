@@ -15,6 +15,9 @@ import {
   getBlockedIntervals,
   findNextFreeSlot,
   getClosureIntervalsForDate,
+  getNonBookingBlocks,
+  rippleRescheduleAfter,
+  getPktCurrentMins,
   BRANCH_HOURS,
 } from '../../_lib/security.js';
 
@@ -84,12 +87,32 @@ export async function onRequestGet({ request, env }) {
     summaryResults = sRes.results || [];
   }
 
+  let lateTokens = [];
+  let validityDays = 3;
+  try {
+    const valRow = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'token_validity_days'`).first();
+    validityDays = Math.max(1, Math.min(30, Number(valRow?.value || 3) || 3));
+    const lateRes = await env.DB.prepare(
+      `${baseSelect} WHERE t.status = 'no_show' ORDER BY t.token_date DESC, t.seq_number DESC LIMIT 100`
+    ).all();
+    lateTokens = (lateRes.results || []).map((lt) => {
+      const a = new Date(`${lt.token_date}T00:00:00Z`).getTime();
+      const b = new Date(`${today}T00:00:00Z`).getTime();
+      const ageDays = Number.isNaN(a) || Number.isNaN(b) ? 999 : Math.floor((b - a) / 86400000);
+      return { ...lt, age_days: ageDays, is_expired: ageDays > validityDays };
+    });
+  } catch {
+    lateTokens = [];
+  }
+
   return jsonResponse({
     today,
     date,
     branch,
     queue_version: versionRow?.value || '0',
+    token_validity_days: validityDays,
     tokens: results || [],
+    late_tokens: lateTokens,
     date_summary: summaryResults,
   });
 }
@@ -422,6 +445,256 @@ export async function onRequestPost(context) {
       }
     }
     return jsonResponse({ ok: true });
+  }
+
+  // 7. Extend active in_chair session (+15m / +30m / custom) and AUTO-RIPPLE all waiting tokens forward!
+  if (b.action === 'extend_chair' && b.id) {
+    const tok = await env.DB.prepare(`SELECT * FROM tokens WHERE id = ?1`).bind(Number(b.id)).first();
+    if (!tok) return jsonResponse({ error: 'Token not found' }, 404);
+    if (tok.status !== 'in_chair') {
+      return jsonResponse({ error: 'Only the currently serving (in chair) patient can be extended.' }, 400);
+    }
+    const extraMin = Math.max(5, Math.min(180, Math.round(Number(b.extra_min) || 15)));
+    const branch = normalizeBranch(tok.branch);
+    const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
+    const curStart = timeToMins(tok.assigned_time) ?? getPktCurrentMins();
+    const curDur = Math.max(15, Number(tok.duration_min || 30) || 30);
+    const curEnd = timeToMins(tok.estimated_end_time) ?? (curStart + curDur);
+    const newEnd = Math.min(hours.closeMin, Math.max(curEnd, getPktCurrentMins()) + extraMin);
+    const newDur = Math.max(curDur + extraMin, newEnd - curStart);
+
+    await env.DB.prepare(
+      `UPDATE tokens SET duration_min = ?1, estimated_end_time = ?2, updated_at = datetime('now') WHERE id = ?3`
+    ).bind(newDur, minsToTime(newEnd), tok.id).run();
+
+    const { shifted, overflow } = await rippleRescheduleAfter(env, {
+      date: tok.token_date,
+      branch,
+      doctorId: tok.doctor_id,
+      anchorEndMin: newEnd,
+      excludeTokenId: tok.id,
+    });
+
+    await bumpQueueVersion(env);
+    return jsonResponse({
+      ok: true,
+      token_code: tok.token_code,
+      new_end_time: minsToTime(newEnd),
+      duration_min: newDur,
+      shifted,
+      overflow,
+      message:
+        shifted.length > 0
+          ? `${tok.token_code} extended to ${format12h(minsToTime(newEnd))}. ${shifted.length} waiting booking(s) pushed forward automatically!`
+          : `${tok.token_code} extended to ${format12h(minsToTime(newEnd))}.`,
+    });
+  }
+
+  // 8. Mark waiting patient as Late/Absent (no_show) AND optionally call the next eligible patient
+  if (b.action === 'mark_late_and_next' && b.id) {
+    const tok = await env.DB.prepare(`SELECT * FROM tokens WHERE id = ?1`).bind(Number(b.id)).first();
+    if (!tok) return jsonResponse({ error: 'Token not found' }, 404);
+    if (tok.status !== 'no_show') {
+      await env.DB.prepare(
+        `UPDATE tokens SET status='no_show', updated_at=datetime('now') WHERE id=?1`
+      ).bind(tok.id).run();
+      await env.DB.prepare(
+        `UPDATE patients SET no_show_count = no_show_count + 1, updated_at=datetime('now') WHERE id = ?1`
+      ).bind(tok.patient_id).run();
+    }
+
+    let calledCode = null;
+    if (b.call_next !== false) {
+      const next = await env.DB.prepare(
+        `SELECT * FROM tokens WHERE token_date=?1 AND branch=?2 AND status='waiting' AND id!=?3
+         ORDER BY CASE WHEN assigned_time IS NOT NULL AND assigned_time != '' THEN 0 ELSE 1 END,
+                  assigned_time ASC, seq_number ASC LIMIT 1`
+      ).bind(tok.token_date, tok.branch, tok.id).first();
+      if (next) {
+        await env.DB.prepare(
+          `UPDATE tokens SET status='completed', updated_at=datetime('now') WHERE token_date=?1 AND branch=?2 AND status='in_chair'`
+        ).bind(tok.token_date, tok.branch).run();
+        await env.DB.prepare(
+          `UPDATE tokens SET status='in_chair', updated_at=datetime('now') WHERE id=?1`
+        ).bind(next.id).run();
+        calledCode = next.token_code;
+      }
+    }
+
+    await bumpQueueVersion(env);
+    return jsonResponse({
+      ok: true,
+      late_token: tok.token_code,
+      called_token: calledCode,
+      message: calledCode
+        ? `${tok.token_code} moved to Late List. Now calling ${calledCode}!`
+        : `${tok.token_code} moved to Late List. No more waiting tokens in this branch.`,
+    });
+  }
+
+  // 9. Admin Flexible Late-Comer Re-Slot:
+  //    mode='next_free' -> slots at earliest free window (after in_chair patient & current time & breaks)
+  //    mode='custom_insert' -> inserts at exact chosen time (e.g. 6:30 PM) & AUTO-PUSHES later patients forward!
+  if (b.action === 'reslot_manual') {
+    let tok = null;
+    if (b.id) {
+      tok = await env.DB.prepare(`SELECT * FROM tokens WHERE id = ?1`).bind(Number(b.id)).first();
+    } else if (b.token_code) {
+      tok = await env.DB.prepare(`SELECT * FROM tokens WHERE UPPER(token_code) = UPPER(?1)`).bind(String(b.token_code).trim()).first();
+    }
+    if (!tok) return jsonResponse({ error: 'Token not found.' }, 404);
+    if (['completed', 'cancelled', 'in_chair'].includes(tok.status)) {
+      return jsonResponse({ error: `Cannot re-slot a ${tok.status} token.` }, 400);
+    }
+
+    const today = getPktDateString();
+    const targetDate = isValidDateStr(b.target_date) ? b.target_date : today;
+    const branch = normalizeBranch(tok.branch);
+    const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
+    const dur = Math.max(15, Math.min(240, Math.round(Number(b.duration_min) || Number(tok.duration_min) || 30)));
+    const mode = b.mode === 'custom_insert' ? 'custom_insert' : 'next_free';
+
+    if (isSundayDate(targetDate)) {
+      return jsonResponse({ error: `${targetDate} is Sunday — ${branch} clinic is closed.` }, 409);
+    }
+    const closures = await getClosureIntervalsForDate(env, targetDate, branch);
+    const fullClosed = closures.find((c) => c.full_day);
+    if (fullClosed) {
+      return jsonResponse({ error: `${branch} clinic is closed on ${targetDate} (${fullClosed.token_code}).` }, 409);
+    }
+
+    // Check if validity expired (unless admin explicitly sets allow_expired: true)
+    const valRow = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'token_validity_days'`).first();
+    const validityDays = Math.max(1, Math.min(30, Number(valRow?.value || 3) || 3));
+    const a = new Date(`${tok.token_date}T00:00:00Z`).getTime();
+    const c = new Date(`${today}T00:00:00Z`).getTime();
+    const ageDays = Number.isNaN(a) || Number.isNaN(c) ? 999 : Math.floor((c - a) / 86400000);
+    if (ageDays > validityDays && !b.allow_expired) {
+      return jsonResponse(
+        {
+          error: `Token ${tok.token_code} expired (${ageDays} days old, limit is ${validityDays} days). Enable "Override expired" if you want to allow it.`,
+          expired: true,
+        },
+        410
+      );
+    }
+
+    // Also respect currently in_chair patient end time if re-slotting onto today
+    let chairFloorMin = hours.openMin;
+    if (targetDate === today) {
+      const nowRounded = Math.ceil(getPktCurrentMins() / 5) * 5;
+      chairFloorMin = Math.max(chairFloorMin, nowRounded);
+      try {
+        const chair = tok.doctor_id
+          ? await env.DB.prepare(
+              `SELECT estimated_end_time FROM tokens WHERE token_date=?1 AND branch=?2 AND doctor_id=?3 AND status='in_chair' LIMIT 1`
+            ).bind(targetDate, branch, tok.doctor_id).first()
+          : await env.DB.prepare(
+              `SELECT estimated_end_time FROM tokens WHERE token_date=?1 AND branch=?2 AND status='in_chair' LIMIT 1`
+            ).bind(targetDate, branch).first();
+        const chEnd = chair?.estimated_end_time ? timeToMins(chair.estimated_end_time) : null;
+        if (chEnd !== null && chEnd > chairFloorMin) chairFloorMin = chEnd;
+      } catch {}
+    }
+
+    let finalStart = null;
+    let finalEnd = null;
+    let shifted = [];
+    let overflow = [];
+
+    if (mode === 'custom_insert') {
+      const requested = timeToMins(b.custom_time);
+      if (requested === null) {
+        return jsonResponse({ error: 'Please select a valid custom time to insert this patient.' }, 400);
+      }
+      if (requested < hours.openMin || requested + dur > hours.closeMin) {
+        return jsonResponse({ error: `Chosen slot must fit inside ${branch} hours (${hours.label}).` }, 409);
+      }
+      // Make sure custom time doesn't fall inside a break or clinic closure
+      const blocks = await getNonBookingBlocks(env, { date: targetDate, branch, doctorId: tok.doctor_id });
+      const blockHit = blocks.find((iv) => requested < iv.end && requested + dur > iv.start);
+      if (blockHit) {
+        return jsonResponse(
+          { error: `Cannot insert into ${blockHit.kind}: "${blockHit.token_code}" (${format12h(minsToTime(blockHit.start))} – ${format12h(minsToTime(blockHit.end))}).` },
+          409
+        );
+      }
+      finalStart = requested;
+      finalEnd = requested + dur;
+
+      // Update this latecomer token first, then RIPPLE-PUSH everyone after them!
+      const wasNoShow = tok.status === 'no_show';
+      await env.DB.prepare(
+        `UPDATE tokens
+         SET token_date = ?1, status = 'waiting', assigned_time = ?2, estimated_end_time = ?3,
+             duration_min = ?4, accepted_at = datetime('now'), updated_at = datetime('now')
+         WHERE id = ?5`
+      ).bind(targetDate, minsToTime(finalStart), minsToTime(finalEnd), dur, tok.id).run();
+
+      if (wasNoShow) {
+        await env.DB.prepare(
+          `UPDATE patients SET no_show_count = CASE WHEN no_show_count > 0 THEN no_show_count - 1 ELSE 0 END, updated_at=datetime('now') WHERE id = ?1`
+        ).bind(tok.patient_id).run();
+      }
+
+      const ripple = await rippleRescheduleAfter(env, {
+        date: targetDate,
+        branch,
+        doctorId: tok.doctor_id,
+        anchorEndMin: finalEnd,
+        excludeTokenId: tok.id,
+      });
+      shifted = ripple.shifted;
+      overflow = ripple.overflow;
+    } else {
+      const { intervals } = await getBlockedIntervals(env, {
+        date: targetDate,
+        branch,
+        doctorId: tok.doctor_id,
+        excludeTokenId: tok.id,
+      });
+      const next = findNextFreeSlot(intervals, hours.openMin, hours.closeMin, dur, chairFloorMin);
+      if (!next) {
+        return jsonResponse(
+          {
+            ok: false,
+            full: true,
+            error: `No free slot remains on ${targetDate} for ${dur} mins. Choose tomorrow or use "Insert At Custom Time".`,
+          },
+          409
+        );
+      }
+      finalStart = next.startMin;
+      finalEnd = next.endMin;
+      const wasNoShow = tok.status === 'no_show';
+      await env.DB.prepare(
+        `UPDATE tokens
+         SET token_date = ?1, status = 'waiting', assigned_time = ?2, estimated_end_time = ?3,
+             duration_min = ?4, accepted_at = datetime('now'), updated_at = datetime('now')
+         WHERE id = ?5`
+      ).bind(targetDate, minsToTime(finalStart), minsToTime(finalEnd), dur, tok.id).run();
+      if (wasNoShow) {
+        await env.DB.prepare(
+          `UPDATE patients SET no_show_count = CASE WHEN no_show_count > 0 THEN no_show_count - 1 ELSE 0 END, updated_at=datetime('now') WHERE id = ?1`
+        ).bind(tok.patient_id).run();
+      }
+    }
+
+    await bumpQueueVersion(env);
+    return jsonResponse({
+      ok: true,
+      token_code: tok.token_code,
+      token_date: targetDate,
+      assigned_time: minsToTime(finalStart),
+      estimated_end_time: minsToTime(finalEnd),
+      duration_min: dur,
+      shifted,
+      overflow,
+      message:
+        shifted.length > 0
+          ? `${tok.token_code} re-slotted to ${format12h(minsToTime(finalStart))} (${targetDate}). ${shifted.length} waiting booking(s) auto-shifted forward!`
+          : `${tok.token_code} re-slotted to ${format12h(minsToTime(finalStart))} – ${format12h(minsToTime(finalEnd))} (${targetDate}).`,
+    });
   }
 
   return jsonResponse({ error: 'Unknown action' }, 400);

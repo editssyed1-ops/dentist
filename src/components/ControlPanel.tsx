@@ -54,6 +54,27 @@ function format12h(hhmm?: string) {
 
 export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 'Model Town' }) {
   const isBranchLocked = Boolean(lockedBranch);
+  const currentScope: 'owner' | 'control1' | 'control2' =
+    lockedBranch === 'DHA Phase 5' ? 'control1' : lockedBranch === 'Model Town' ? 'control2' : 'owner';
+
+  const broadcastAuthRevoke = useCallback((targetScope: 'owner' | 'control1' | 'control2') => {
+    try {
+      if ('BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('dwa-auth-events');
+        bc.postMessage({ type: 'revoke', scope: targetScope, ts: Date.now() });
+        bc.close();
+      }
+      localStorage.setItem('dwa_auth_revoke', JSON.stringify({ scope: targetScope, ts: Date.now() }));
+    } catch {}
+  }, []);
+
+  const authHeaders = useCallback(
+    (extra: Record<string, string> = {}) => ({
+      'X-Control-Scope': currentScope,
+      ...extra,
+    }),
+    [currentScope]
+  );
   const [authed, setAuthed] = useState(false);
   const [checking, setChecking] = useState(true);
   const [pw, setPw] = useState('');
@@ -170,6 +191,20 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
     } catch {}
   };
 
+  const forceSignOut = useCallback((reason?: string) => {
+    setAuthed(false);
+    setPw('');
+    setTokens([]);
+    setLateTokens([]);
+    setAllTokens([]);
+    setPatients([]);
+    setWebhooks([]);
+    setClosures([]);
+    setDailyBreaks([]);
+    setExtraBreaks([]);
+    if (reason) setErr(reason);
+  }, []);
+
   const loadAll = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
@@ -182,15 +217,32 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
           branchFilter === 'All'
             ? '/api/control/queue?all=1'
             : `/api/control/queue?all=1&branch=${encodeURIComponent(branchFilter)}`;
+        const hdrs = authHeaders();
+        const isOwner = currentScope === 'owner';
+        const reqs = await Promise.all([
+          fetch(qUrl, { cache: 'no-store', headers: hdrs }),
+          fetch(histUrl, { cache: 'no-store', headers: hdrs }),
+          fetch('/api/control/doctors', { cache: 'no-store', headers: hdrs }),
+          fetch('/api/control/services', { cache: 'no-store', headers: hdrs }),
+          fetch('/api/control/patients', { cache: 'no-store', headers: hdrs }),
+          fetch('/api/control/settings', { cache: 'no-store', headers: hdrs }),
+          isOwner ? fetch('/api/control/upload', { cache: 'no-store', headers: hdrs }) : Promise.resolve(null),
+          fetch('/api/control/operations', { cache: 'no-store', headers: hdrs }),
+        ]);
+        // If ANY endpoint returns 401 (password/ID changed or session revoked), force immediate logout & wipe UI state!
+        if (reqs.some((r) => r && r.status === 401)) {
+          forceSignOut('Your session ended (ID or password was changed, or you were signed out). Please log in again.');
+          return;
+        }
         const [q, qAll, d, s, p, st, cl, ops] = await Promise.all([
-          fetch(qUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-          fetch(histUrl, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-          fetch('/api/control/doctors', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-          fetch('/api/control/services', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-          fetch('/api/control/patients', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-          fetch('/api/control/settings', { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-          fetch('/api/control/upload', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-          fetch('/api/control/operations', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          reqs[0].json().catch(() => ({})),
+          reqs[1].json().catch(() => ({})),
+          reqs[2].json().catch(() => ({})),
+          reqs[3].json().catch(() => ({})),
+          reqs[4].json().catch(() => ({})),
+          reqs[5].json().catch(() => ({})),
+          reqs[6] && reqs[6].ok ? reqs[6].json().catch(() => null) : Promise.resolve(null),
+          reqs[7].ok ? reqs[7].json().catch(() => null) : Promise.resolve(null),
         ]);
         setTokens(q.tokens || []);
         setLateTokens(q.late_tokens || []);
@@ -219,21 +271,80 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
         if (!silent) setLoading(false);
       }
     },
-    [branchFilter, wiDoc, wiSvc]
+    [branchFilter, wiDoc, wiSvc, currentScope, authHeaders, forceSignOut]
   );
 
-  // Check session
+  // Check strictly scoped session (Owner login NEVER unlocks /control1 or /control2!)
   useEffect(() => {
-    fetch('/api/control/me', { cache: 'no-store' })
+    let cancelled = false;
+    fetch(`/api/control/me?scope=${encodeURIComponent(currentScope)}`, {
+      cache: 'no-store',
+      headers: authHeaders(),
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.authenticated) {
-          if (!lockedBranch && d.role === 'owner') setAuthed(true);
-          else if (lockedBranch && (d.role === 'owner' || d.branch === lockedBranch)) setAuthed(true);
+        if (cancelled) return;
+        if (d?.authenticated && d.scope === currentScope) {
+          if (currentScope === 'owner' && d.role === 'owner') setAuthed(true);
+          else if (currentScope !== 'owner' && d.role === 'reception' && d.branch === lockedBranch) setAuthed(true);
+          else setAuthed(false);
+        } else {
+          setAuthed(false);
         }
       })
-      .finally(() => setChecking(false));
-  }, []);
+      .catch(() => {
+        if (!cancelled) setAuthed(false);
+      })
+      .finally(() => {
+        if (!cancelled) setChecking(false);
+      });
+    return () => { cancelled = true; };
+  }, [currentScope, lockedBranch, authHeaders]);
+
+  // Listen for instant logout / credential-change revocations from other tabs in the same browser
+  useEffect(() => {
+    const handleRevoke = (targetScope: string) => {
+      if (targetScope === currentScope) {
+        forceSignOut('Your ID or password was updated by the Owner. Please sign in again.');
+      }
+    };
+    let bc: BroadcastChannel | null = null;
+    if ('BroadcastChannel' in window) {
+      bc = new BroadcastChannel('dwa-auth-events');
+      bc.onmessage = (e) => {
+        if (e?.data?.type === 'revoke' && e?.data?.scope) handleRevoke(e.data.scope);
+      };
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'dwa_auth_revoke' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed?.scope) handleRevoke(parsed.scope);
+        } catch {}
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && authed) {
+        fetch(`/api/control/me?scope=${encodeURIComponent(currentScope)}`, {
+          cache: 'no-store',
+          headers: authHeaders(),
+        })
+          .then((r) => {
+            if (r.status === 401) {
+              forceSignOut('Your session ended (ID or password changed). Please sign in again.');
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      bc?.close();
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [currentScope, authed, authHeaders, forceSignOut]);
 
   // Load whenever authed or branch filter changes
   useEffect(() => {
@@ -333,7 +444,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
 
   useEffect(() => {
     if (!authed || lockedBranch) return;
-    fetch('/api/control/staff', { cache: 'no-store' })
+    fetch('/api/control/staff?scope=owner', { cache: 'no-store', headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!d) return;
@@ -357,9 +468,9 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
     setErr('');
     const r = await fetch('/api/control/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
-        scope: lockedBranch === 'DHA Phase 5' ? 'control1' : lockedBranch === 'Model Town' ? 'control2' : 'owner',
+        scope: currentScope,
         username: lockedBranch ? loginId.trim() : undefined,
         password: pw,
       }),
@@ -374,17 +485,25 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
   }
 
   async function logout() {
-    await fetch('/api/control/logout', { method: 'POST' });
-    setAuthed(false);
+    await fetch(`/api/control/logout?scope=${encodeURIComponent(currentScope)}`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ scope: currentScope }),
+    }).catch(() => {});
+    forceSignOut();
   }
 
   async function post(url: string, body: any, successMsg?: string) {
     const r = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body),
     });
     const d = await r.json().catch(() => ({}));
+    if (r.status === 401) {
+      forceSignOut(d.error || 'Your session ended. Please sign in again.');
+      return { ok: false, data: d };
+    }
     if (!r.ok) {
       notify(d.error || 'Action failed');
       return { ok: false, data: d };
@@ -2316,6 +2435,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                     if (res.ok) {
                       setC1Pw('');
                       setC1HasPw(true);
+                      if (res.data?.revoked) broadcastAuthRevoke('control1');
                     }
                   }}
                   className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
@@ -2350,9 +2470,21 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                     placeholder="Gmail for future OTP (optional)"
                     className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
                   />
-                  <button className="w-full rounded-full bg-[#0F1012] py-3 text-xs font-bold text-white">
-                    Save DHA Reception Login
-                  </button>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button className="flex-1 rounded-full bg-[#0F1012] py-3 text-xs font-bold text-white">
+                      Save DHA Reception Login
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const r = await post('/api/control/staff', { action: 'revoke_sessions', scope: 'control1' }, 'DHA Reception signed out from ALL devices!');
+                        if (r.ok) broadcastAuthRevoke('control1');
+                      }}
+                      className="rounded-full border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 hover:bg-red-100"
+                    >
+                      Sign Out All Devices
+                    </button>
+                  </div>
                 </form>
 
                 <form
@@ -2368,6 +2500,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                     if (res.ok) {
                       setC2Pw('');
                       setC2HasPw(true);
+                      if (res.data?.revoked) broadcastAuthRevoke('control2');
                     }
                   }}
                   className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
@@ -2402,9 +2535,21 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                     placeholder="Gmail for future OTP (optional)"
                     className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
                   />
-                  <button className="w-full rounded-full bg-[#0F1012] py-3 text-xs font-bold text-white">
-                    Save Model Town Login
-                  </button>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button className="flex-1 rounded-full bg-[#0F1012] py-3 text-xs font-bold text-white">
+                      Save Model Town Login
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const r = await post('/api/control/staff', { action: 'revoke_sessions', scope: 'control2' }, 'Model Town Desk signed out from ALL devices!');
+                        if (r.ok) broadcastAuthRevoke('control2');
+                      }}
+                      className="rounded-full border border-red-200 bg-red-50 px-4 py-3 text-xs font-bold text-red-700 hover:bg-red-100"
+                    >
+                      Sign Out All Devices
+                    </button>
+                  </div>
                 </form>
               </div>
 

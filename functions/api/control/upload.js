@@ -1,4 +1,4 @@
-import { jsonResponse, requireAdmin } from '../../_lib/security.js';
+import { jsonResponse, requireOwner } from '../../_lib/security.js';
 
 const ALLOWED_TYPES = new Set([
   'image/jpeg',
@@ -27,8 +27,8 @@ function optimizeCloudinaryUrl(url) {
 }
 
 export async function onRequestGet({ request, env }) {
-  if (!(await requireAdmin(request, env))) {
-    return jsonResponse({ error: 'Unauthorized' }, 401);
+  if (!(await requireOwner(request, env))) {
+    return jsonResponse({ error: 'Owner access required.' }, 403);
   }
   const cloudName = String(env.CLOUDINARY_CLOUD_NAME || '').trim();
   const apiKey = String(env.CLOUDINARY_API_KEY || '').trim();
@@ -41,8 +41,8 @@ export async function onRequestGet({ request, env }) {
 }
 
 export async function onRequestPost({ request, env }) {
-  if (!(await requireAdmin(request, env))) {
-    return jsonResponse({ error: 'Unauthorized' }, 401);
+  if (!(await requireOwner(request, env))) {
+    return jsonResponse({ error: 'Owner access required.' }, 403);
   }
 
   const cloudName = String(env.CLOUDINARY_CLOUD_NAME || '').trim();

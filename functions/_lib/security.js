@@ -539,7 +539,7 @@ export async function autoRescheduleConflicts(env, { date, branch, doctorId = 'a
 }
 
 export async function requireAdmin(request, env) {
-  const sess = await getControlSession(request, env);
+  const sess = await getControlSession(request, env, resolveRequestedScope(request));
   return !!sess;
 }
 
@@ -837,47 +837,123 @@ export async function rippleRescheduleAfter(env, { date, branch, doctorId = null
  * Reception sessions (control1 = DHA Phase 5, control2 = Model Town) live in settings.staff_sessions_json.
  * Changing a receptionist's password instantly revokes all their active sessions!
  */
-export async function getControlSession(request, env) {
-  const cookies = parseCookies(request.headers.get('Cookie'));
-  const token = cookies.dwa_admin;
-  if (!token) return null;
-  const tokenHash = await sha256Hex(token);
+export function cookieNameForScope(scope) {
+  if (scope === 'control1') return 'dwa_control1';
+  if (scope === 'control2') return 'dwa_control2';
+  return 'dwa_owner';
+}
 
-  // 1. Check Owner session in admin_sessions
+export function resolveRequestedScope(request) {
   try {
-    const ownerRow = await env.DB.prepare(
-      `SELECT token_hash FROM admin_sessions WHERE token_hash = ?1 AND expires_at > datetime('now')`
-    ).bind(tokenHash).first();
-    if (ownerRow) return { role: 'owner', branch: null, tokenHash };
-  } catch {}
-
-  // 2. Check Receptionist session in settings.staff_sessions_json
-  try {
-    const sessions = await getSettingJson(env, 'staff_sessions_json', []);
-    const nowMs = Date.now();
-    const match = (Array.isArray(sessions) ? sessions : []).find(
-      (s) => s && s.token_hash === tokenHash && Number(s.expires_ms || 0) > nowMs
-    );
-    if (match) {
-      return {
-        role: 'reception',
-        branch: normalizeBranch(match.branch),
-        username: match.username || '',
-        scope: match.scope === 'control2' ? 'control2' : 'control1',
-        tokenHash,
-      };
-    }
+    const hdr = String(request.headers.get('X-Control-Scope') || '').trim().toLowerCase();
+    if (hdr === 'control1' || hdr === 'control2' || hdr === 'owner') return hdr;
+    const url = new URL(request.url);
+    const qp = String(url.searchParams.get('scope') || '').trim().toLowerCase();
+    if (qp === 'control1' || qp === 'control2' || qp === 'owner') return qp;
   } catch {}
   return null;
 }
 
+export function clearControlCookieHeaders(scope) {
+  const headers = new Headers();
+  headers.append('Set-Cookie', clearSessionCookie(cookieNameForScope(scope)));
+  headers.append('Set-Cookie', clearSessionCookie('dwa_admin'));
+  return headers;
+}
+
+/**
+ * Strictly isolated role-aware session resolver (Zero D1 migration needed!).
+ * - owner    -> ONLY cookie `dwa_owner` (admin_sessions table + ADMIN_PASSWORD fingerprint check)
+ * - control1 -> ONLY cookie `dwa_control1` (DHA Phase 5, staff_sessions_json + live auth_version & username check)
+ * - control2 -> ONLY cookie `dwa_control2` (Model Town, staff_sessions_json + live auth_version & username check)
+ *
+ * Legacy `dwa_admin` cookie is intentionally ignored so Owner login can NEVER bypass /control1 or /control2.
+ */
+export async function getControlSession(request, env, requestedScope = null) {
+  const cookies = parseCookies(request.headers.get('Cookie'));
+  const scope = requestedScope || resolveRequestedScope(request);
+
+  const checkOwner = async () => {
+    const token = cookies.dwa_owner;
+    if (!token) return null;
+    try {
+      const expectedPw = env.ADMIN_PASSWORD || '';
+      if (!expectedPw) return null;
+      const currentFp = (await sha256Hex('owner_fp:' + expectedPw)).slice(0, 24);
+      const fpRow = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'owner_auth_fp'`).first();
+      if (fpRow?.value && fpRow.value !== currentFp) {
+        // ADMIN_PASSWORD was changed in Cloudflare env vars -> wipe ALL old owner sessions immediately
+        await env.DB.prepare(`DELETE FROM admin_sessions`).run().catch(() => {});
+        return null;
+      }
+      const tokenHash = await sha256Hex(token);
+      const ownerRow = await env.DB.prepare(
+        `SELECT token_hash FROM admin_sessions WHERE token_hash = ?1 AND expires_at > datetime('now')`
+      ).bind(tokenHash).first();
+      if (ownerRow) return { role: 'owner', scope: 'owner', branch: null, username: 'Owner', tokenHash };
+    } catch {}
+    return null;
+  };
+
+  const checkReception = async (targetScope) => {
+    const cookieName = cookieNameForScope(targetScope);
+    const token = cookies[cookieName];
+    if (!token) return null;
+    try {
+      const tokenHash = await sha256Hex(token);
+      const key = targetScope === 'control2' ? 'staff_control2_json' : 'staff_control1_json';
+      const [sessions, staff] = await Promise.all([
+        getSettingJson(env, 'staff_sessions_json', []),
+        getSettingJson(env, key, null),
+      ]);
+      // Reception desk must still exist with active credentials
+      if (!staff || !staff.username || !staff.password_hash) return null;
+      const liveAuthVersion = Number(staff.auth_version || 0);
+      const liveUsernameLower = String(staff.username).trim().toLowerCase();
+      const nowMs = Date.now();
+      const match = (Array.isArray(sessions) ? sessions : []).find(
+        (s) =>
+          s &&
+          s.token_hash === tokenHash &&
+          s.scope === targetScope &&
+          Number(s.expires_ms || 0) > nowMs &&
+          Number(s.auth_version || 0) === liveAuthVersion &&
+          String(s.username || '').trim().toLowerCase() === liveUsernameLower
+      );
+      if (match) {
+        return {
+          role: 'reception',
+          branch: targetScope === 'control2' ? 'Model Town' : 'DHA Phase 5',
+          username: staff.username,
+          scope: targetScope,
+          tokenHash,
+        };
+      }
+    } catch {}
+    return null;
+  };
+
+  // Strict explicit scope: NEVER fall back to another scope's cookie!
+  if (scope === 'owner') return checkOwner();
+  if (scope === 'control1') return checkReception('control1');
+  if (scope === 'control2') return checkReception('control2');
+
+  // If no scope header/param was provided (e.g. generic internal check like /api/tokens/track)
+  const ownerSess = await checkOwner();
+  if (ownerSess) return ownerSess;
+  const c1 = await checkReception('control1');
+  if (c1) return c1;
+  return checkReception('control2');
+}
+
 export async function requireOwner(request, env) {
-  const sess = await getControlSession(request, env);
+  const sess = await getControlSession(request, env, 'owner');
   return sess && sess.role === 'owner' ? sess : null;
 }
 
 export async function requireBranchOrOwner(request, env, requestedBranch = null) {
-  const sess = await getControlSession(request, env);
+  const scope = resolveRequestedScope(request);
+  const sess = await getControlSession(request, env, scope);
   if (!sess) return null;
   if (sess.role === 'owner') return sess;
   if (requestedBranch && requestedBranch !== 'All' && normalizeBranch(requestedBranch) !== sess.branch) {

@@ -16,20 +16,35 @@ function sanitizeStaff(raw) {
   };
 }
 
+async function revokeScopeSessions(env, scope) {
+  const sessions = await getSettingJson(env, 'staff_sessions_json', []);
+  const filtered = (Array.isArray(sessions) ? sessions : []).filter((s) => s && s.scope !== scope);
+  await setSetting(env, 'staff_sessions_json', JSON.stringify(filtered));
+}
+
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return jsonResponse({ error: 'D1 binding missing' }, 500);
   if (!(await requireOwner(request, env))) {
     return jsonResponse({ error: 'Owner access required.' }, 403);
   }
-  const [c1, c2, ownerOtpRow] = await Promise.all([
+  const [c1, c2, ownerOtpRow, sessions] = await Promise.all([
     getSettingJson(env, 'staff_control1_json', null),
     getSettingJson(env, 'staff_control2_json', null),
     env.DB.prepare(`SELECT value FROM settings WHERE key = 'owner_otp_email'`).first(),
+    getSettingJson(env, 'staff_sessions_json', []),
   ]);
+  const nowMs = Date.now();
+  const active = (Array.isArray(sessions) ? sessions : []).filter((s) => s && Number(s.expires_ms || 0) > nowMs);
   return jsonResponse({
     owner_otp_email: ownerOtpRow?.value || '',
-    control1: sanitizeStaff(c1),
-    control2: sanitizeStaff(c2),
+    control1: {
+      ...sanitizeStaff(c1),
+      active_sessions: active.filter((s) => s.scope === 'control1').length,
+    },
+    control2: {
+      ...sanitizeStaff(c2),
+      active_sessions: active.filter((s) => s.scope === 'control2').length,
+    },
   });
 }
 
@@ -50,6 +65,23 @@ export async function onRequestPost({ request, env }) {
     return jsonResponse({ ok: true, owner_otp_email: email });
   }
 
+  if (b.action === 'revoke_sessions') {
+    const scope = b.scope === 'control2' ? 'control2' : 'control1';
+    const key = scope === 'control2' ? 'staff_control2_json' : 'staff_control1_json';
+    const existing = (await getSettingJson(env, key, null)) || null;
+    if (existing) {
+      existing.auth_version = Date.now();
+      existing.updated_at = new Date().toISOString();
+      await setSetting(env, key, JSON.stringify(existing));
+    }
+    await revokeScopeSessions(env, scope);
+    return jsonResponse({
+      ok: true,
+      scope,
+      message: `${scope === 'control1' ? 'DHA Reception' : 'Model Town Desk'} signed out from ALL browsers & devices.`,
+    });
+  }
+
   if (b.action === 'save_staff') {
     const scope = b.scope === 'control2' ? 'control2' : 'control1';
     const key = scope === 'control2' ? 'staff_control2_json' : 'staff_control1_json';
@@ -66,6 +98,7 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ error: 'Please enter a valid Gmail / email address.' }, 400);
     }
 
+    const usernameChanged = String(existing.username || '').trim().toLowerCase() !== username.toLowerCase();
     let passwordHash = existing.password_hash || '';
     let passwordChanged = false;
     if (password) {
@@ -78,28 +111,31 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ error: 'Initial password (6+ chars) is required for this reception desk.' }, 400);
     }
 
+    const credentialsChanged = passwordChanged || usernameChanged;
+    const authVersion = credentialsChanged ? Date.now() : Number(existing.auth_version || 0);
+
     const updated = {
       username,
       password_hash: passwordHash,
       otp_email: otpEmail,
       branch: scope === 'control2' ? 'Model Town' : 'DHA Phase 5',
+      auth_version: authVersion,
       updated_at: new Date().toISOString(),
     };
     await setSetting(env, key, JSON.stringify(updated));
 
-    // Immediately revoke all old sessions for this scope when password changes
-    if (passwordChanged) {
-      const sessions = await getSettingJson(env, 'staff_sessions_json', []);
-      const filtered = (Array.isArray(sessions) ? sessions : []).filter((s) => s && s.scope !== scope);
-      await setSetting(env, 'staff_sessions_json', JSON.stringify(filtered));
+    // ANY ID or password change immediately revokes ALL old sessions on ALL browsers/devices!
+    if (credentialsChanged) {
+      await revokeScopeSessions(env, scope);
     }
 
     return jsonResponse({
       ok: true,
       scope,
-      staff: sanitizeStaff(updated),
-      message: passwordChanged
-        ? `${scope === 'control1' ? 'DHA Reception' : 'Model Town Desk'} ID & password updated (old sessions signed out).`
+      revoked: credentialsChanged,
+      staff: { ...sanitizeStaff(updated), active_sessions: credentialsChanged ? 0 : undefined },
+      message: credentialsChanged
+        ? `${scope === 'control1' ? 'DHA Reception' : 'Model Town Desk'} ID/password updated — ALL old browsers & devices signed out immediately!`
         : `${scope === 'control1' ? 'DHA Reception' : 'Model Town Desk'} details saved.`,
     });
   }

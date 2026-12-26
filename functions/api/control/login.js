@@ -7,6 +7,8 @@ import {
   randomTokenHex,
   sha256Hex,
   makeSessionCookie,
+  clearSessionCookie,
+  cookieNameForScope,
 } from '../../_lib/security.js';
 
 export async function onRequestPost({ request, env }) {
@@ -31,7 +33,7 @@ export async function onRequestPost({ request, env }) {
         403
       );
     }
-    if (!timingSafeEqual(username.toLowerCase(), String(staff.username).toLowerCase())) {
+    if (!timingSafeEqual(username.toLowerCase(), String(staff.username).trim().toLowerCase())) {
       return jsonResponse({ error: 'Incorrect Reception ID or Password.' }, 401);
     }
     const ok = await verifyPassword(password, staff.password_hash);
@@ -43,21 +45,30 @@ export async function onRequestPost({ request, env }) {
     const tokenHash = await sha256Hex(rawTok);
     const branch = scope === 'control2' ? 'Model Town' : 'DHA Phase 5';
     const nowMs = Date.now();
+    const authVersion = Number(staff.auth_version || 0);
     const sessions = await getSettingJson(env, 'staff_sessions_json', []);
-    const active = (Array.isArray(sessions) ? sessions : []).filter((s) => s && Number(s.expires_ms || 0) > nowMs).slice(-40);
+    const active = (Array.isArray(sessions) ? sessions : [])
+      .filter((s) => s && Number(s.expires_ms || 0) > nowMs)
+      .slice(-40);
     active.push({
       token_hash: tokenHash,
       scope,
       branch,
       username: staff.username,
+      auth_version: authVersion,
       expires_ms: nowMs + 86400 * 1000,
     });
     await setSetting(env, 'staff_sessions_json', JSON.stringify(active));
 
-    return jsonResponse(
-      { ok: true, role: 'reception', scope, branch, username: staff.username },
-      200,
-      { 'Set-Cookie': makeSessionCookie('dwa_admin', rawTok, 86400) }
+    const headers = new Headers();
+    headers.set('Content-Type', 'application/json; charset=utf-8');
+    headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.append('Set-Cookie', makeSessionCookie(cookieNameForScope(scope), rawTok, 86400));
+    headers.append('Set-Cookie', clearSessionCookie('dwa_admin'));
+    return new Response(
+      JSON.stringify({ ok: true, role: 'reception', scope, branch, username: staff.username }),
+      { status: 200, headers }
     );
   }
 
@@ -70,11 +81,28 @@ export async function onRequestPost({ request, env }) {
   if (!entered || !timingSafeEqual(entered, expected)) {
     return jsonResponse({ error: 'Incorrect owner password.' }, 401);
   }
+
+  const currentFp = (await sha256Hex('owner_fp:' + expected)).slice(0, 24);
+  const fpRow = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'owner_auth_fp'`).first();
+  if (!fpRow?.value || fpRow.value !== currentFp) {
+    // Password changed in env -> wipe old sessions before issuing new one
+    await env.DB.prepare(`DELETE FROM admin_sessions`).run().catch(() => {});
+    await setSetting(env, 'owner_auth_fp', currentFp);
+  }
+
   const rawTok = randomTokenHex(32);
   await env.DB.prepare(
     `INSERT INTO admin_sessions (token_hash, expires_at) VALUES (?1, datetime('now', '+24 hours'))`
   ).bind(await sha256Hex(rawTok)).run();
-  return jsonResponse({ ok: true, role: 'owner' }, 200, {
-    'Set-Cookie': makeSessionCookie('dwa_admin', rawTok, 86400),
-  });
+
+  const headers = new Headers();
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+  headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.append('Set-Cookie', makeSessionCookie('dwa_owner', rawTok, 86400));
+  headers.append('Set-Cookie', clearSessionCookie('dwa_admin'));
+  return new Response(
+    JSON.stringify({ ok: true, role: 'owner', scope: 'owner' }),
+    { status: 200, headers }
+  );
 }

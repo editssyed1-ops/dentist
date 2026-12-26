@@ -1,8 +1,23 @@
-import { jsonResponse, getControlSession, getSettingJson, setSetting, clearSessionCookie } from '../../_lib/security.js';
+import {
+  getControlSession,
+  resolveRequestedScope,
+  getSettingJson,
+  setSetting,
+  clearSessionCookie,
+  cookieNameForScope,
+} from '../../_lib/security.js';
 
 export async function onRequestPost({ request, env }) {
+  let bodyScope = null;
   try {
-    const sess = await getControlSession(request, env);
+    const b = await request.clone().json();
+    if (b?.scope === 'control1' || b?.scope === 'control2' || b?.scope === 'owner') {
+      bodyScope = b.scope;
+    }
+  } catch {}
+  const scope = bodyScope || resolveRequestedScope(request) || 'owner';
+  try {
+    const sess = await getControlSession(request, env, scope);
     if (sess && sess.role === 'owner') {
       await env.DB.prepare(`DELETE FROM admin_sessions WHERE token_hash = ?1`).bind(sess.tokenHash).run();
     } else if (sess && sess.role === 'reception') {
@@ -11,5 +26,12 @@ export async function onRequestPost({ request, env }) {
       await setSetting(env, 'staff_sessions_json', JSON.stringify(filtered));
     }
   } catch {}
-  return jsonResponse({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie('dwa_admin') });
+
+  const headers = new Headers();
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+  headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  headers.set('X-Content-Type-Options', 'nosniff');
+  headers.append('Set-Cookie', clearSessionCookie(cookieNameForScope(scope)));
+  headers.append('Set-Cookie', clearSessionCookie('dwa_admin'));
+  return new Response(JSON.stringify({ ok: true, scope }), { status: 200, headers });
 }

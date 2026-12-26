@@ -2,6 +2,7 @@ import {
   jsonResponse,
   requireAdmin,
   getControlSession,
+  resolveRequestedScope,
   getSettingJson,
   setSetting,
   getPktDateString,
@@ -26,7 +27,7 @@ import {
 
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return jsonResponse({ error: 'D1 binding missing' }, 500);
-  const sess = await getControlSession(request, env);
+  const sess = await getControlSession(request, env, resolveRequestedScope(request));
   if (!sess) return jsonResponse({ error: 'Unauthorized' }, 401);
 
   const url = new URL(request.url);
@@ -135,7 +136,7 @@ export async function onRequestPost(context) {
 
   // 1. Add live Walk-In Token (supports idempotent offline sync via client_uuid!)
   if (b.action === 'walk_in') {
-    const sess = await getControlSession(request, env);
+    const sess = await getControlSession(request, env, resolveRequestedScope(request));
     if (!sess) return jsonResponse({ error: 'Unauthorized' }, 401);
     const clientUuid = b.client_uuid ? String(b.client_uuid).trim().slice(0, 80) : '';
     if (clientUuid) {

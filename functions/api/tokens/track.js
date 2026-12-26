@@ -31,11 +31,11 @@ export async function onRequestGet({ request, env }) {
 
   const normPhone = normalizePkPhone(rawQ);
   const isPhoneLookup = /^\d{10,12}$/.test(normPhone);
-  const isTokenLookup = /^DL\s+\d{2}-\d{2}-\d{3,}$/i.test(rawQ);
+  const isTokenLookup = /^(DL|DHA|MT)\s+\d{2}-\d{2}-(ON|W)?\d{3,}$/i.test(rawQ);
 
   if (!isPhoneLookup && !isTokenLookup) {
     return jsonResponse(
-      { error: 'Use token format DL DD-MM-001 or your registered phone number.' },
+      { error: 'Use token format DHA DD-MM-ON001, MT DD-MM-W001, DL DD-MM-001, or your registered phone number.' },
       400
     );
   }

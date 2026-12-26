@@ -18,3 +18,11 @@
 /api/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store, max-age=0
+
+/control1
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store, max-age=0
+
+/control2
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store, max-age=0

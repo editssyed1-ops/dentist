@@ -652,15 +652,29 @@ export async function issueNextToken(env, context, {
     }
   }
 
-  // Atomic retry loop to enforce UNIQUE(token_date, seq_number)
+  // Branch + Source separated human token series (ZERO offline/online collision!):
+  // DHA Phase 5 -> DHA DD-MM-ON001 (online) / DHA DD-MM-W001 (walk-in)
+  // Model Town  -> MT DD-MM-ON001  (online) / MT DD-MM-W001  (walk-in)
+  // Internal seq_number remains globally monotonic per token_date to satisfy UNIQUE(token_date, seq_number).
+  const branchTag = cleanBranch === 'Model Town' ? 'MT' : 'DHA';
+  const sourceTag = src === 'walk_in' ? 'W' : 'ON';
+  const datePart = formatTokenPrefix(tokenDate);
+  const seriesPrefix = `${branchTag} ${datePart}-${sourceTag}`;
+
   let tokenCode = '';
   let seq = 1;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const row = await env.DB.prepare(
-      `SELECT COALESCE(MAX(seq_number), 0) AS max_seq FROM tokens WHERE token_date = ?1`
-    ).bind(tokenDate).first();
-    seq = Number(row?.max_seq || 0) + 1;
-    tokenCode = formatTokenCode(tokenDate, seq);
+    const [globalRow, seriesRow] = await Promise.all([
+      env.DB.prepare(
+        `SELECT COALESCE(MAX(seq_number), 0) AS max_seq FROM tokens WHERE token_date = ?1`
+      ).bind(tokenDate).first(),
+      env.DB.prepare(
+        `SELECT COUNT(*) AS cnt FROM tokens WHERE token_date = ?1 AND branch = ?2 AND source = ?3`
+      ).bind(tokenDate, cleanBranch, src).first(),
+    ]);
+    seq = Number(globalRow?.max_seq || 0) + 1;
+    const seriesSeq = Number(seriesRow?.cnt || 0) + 1;
+    tokenCode = `${seriesPrefix}${String(seriesSeq).padStart(3, '0')}`;
     try {
       await env.DB.prepare(
         `INSERT INTO tokens

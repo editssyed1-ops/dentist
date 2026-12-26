@@ -842,7 +842,7 @@ export default function ControlPage() {
                                   <button
                                     onClick={() => {
                                       setReslotCode(t.token_code);
-                                      setTab('rules');
+                                      setTab('policies');
                                     }}
                                     className="rounded-full bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-200"
                                   >

@@ -1162,11 +1162,11 @@ export default function ControlPage() {
                       setToast(d.error || 'Could not save daily break.');
                       return;
                     }
-                    setBreakReport({
-                      message: d.message || 'Fixed daily break saved!',
-                      shifted: d.shifted || [],
-                      overflow: d.overflow || [],
-                    });
+                    const shiftedCount = d?.shifted?.length || 0;
+                    const ovCount = d?.overflow?.length || 0;
+                    setBreakReport(
+                      `${d.message || 'Fixed daily break saved!'}${ovCount > 0 ? ` (${ovCount} booking(s) need next-day reschedule due to closing hours.)` : ''}${shiftedCount > 0 ? ' Shifted: ' + d.shifted.map((x: any) => `${x.token_code} → ${format12h(x.to)}`).join(', ') : ''}`
+                    );
                     broadcastSync();
                     await loadAll(true);
                     notify(d.message || 'Fixed daily break saved!');

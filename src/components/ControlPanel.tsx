@@ -3,6 +3,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
+  getOfflineOutbox,
+  saveOfflineWalkIn,
+  removeOfflineWalkIn,
+  type OfflineWalkInItem,
+} from '@/lib/offlineQueue';
+import {
+  KeyRound,
+  Wifi,
+  WifiOff,
+  RefreshCw,
   ArrowLeft,
   Bell,
   CalendarClock,
@@ -31,7 +41,7 @@ import {
   X,
 } from 'lucide-react';
 
-type Tab = 'queue' | 'walk_in' | 'history' | 'closures' | 'breaks' | 'policies' | 'doctors' | 'services' | 'media' | 'patients' | 'settings';
+type Tab = 'queue' | 'walk_in' | 'history' | 'closures' | 'breaks' | 'policies' | 'doctors' | 'services' | 'media' | 'staff' | 'patients' | 'settings';
 type BranchFilter = 'All' | 'DHA Phase 5' | 'Model Town';
 
 function format12h(hhmm?: string) {
@@ -49,8 +59,22 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
   const [checking, setChecking] = useState(true);
   const [pw, setPw] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [loginId, setLoginId] = useState('');
+  const [isOnline, setIsOnline] = useState(true);
+  const [offlineItems, setOfflineItems] = useState<OfflineWalkInItem[]>([]);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const [offlineSavedCode, setOfflineSavedCode] = useState('');
+  const [ownerOtpEmail, setOwnerOtpEmail] = useState('');
+  const [c1Id, setC1Id] = useState('');
+  const [c1Pw, setC1Pw] = useState('');
+  const [c1Email, setC1Email] = useState('');
+  const [c1HasPw, setC1HasPw] = useState(false);
+  const [c2Id, setC2Id] = useState('');
+  const [c2Pw, setC2Pw] = useState('');
+  const [c2Email, setC2Email] = useState('');
+  const [c2HasPw, setC2HasPw] = useState(false);
   const [err, setErr] = useState('');
-  const [tab, setTab] = useState<Tab>('queue');
+  const [tab, setTab] = useState<Tab>(lockedBranch ? 'queue' : 'doctors');
   const [branchFilter, setBranchFilter] = useState<BranchFilter>(lockedBranch || 'All');
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState('');
@@ -202,9 +226,11 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
   // Check session
   useEffect(() => {
     fetch('/api/control/me', { cache: 'no-store' })
-      .then((r) => {
-        if (r.ok) {
-          setAuthed(true);
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.authenticated) {
+          if (!lockedBranch && d.role === 'owner') setAuthed(true);
+          else if (lockedBranch && (d.role === 'owner' || d.branch === lockedBranch)) setAuthed(true);
         }
       })
       .finally(() => setChecking(false));
@@ -240,13 +266,104 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
     };
   }, [authed, loadAll]);
 
+  const refreshOfflineOutbox = useCallback(async () => {
+    const items = await getOfflineOutbox();
+    const filtered = lockedBranch ? items.filter((x) => x.branch === lockedBranch) : items;
+    setOfflineItems(filtered);
+    return filtered;
+  }, [lockedBranch]);
+
+  const syncOfflineOutbox = useCallback(async () => {
+    if (syncingOffline) return;
+    const pending = await getOfflineOutbox();
+    const targets = lockedBranch ? pending.filter((x) => x.branch === lockedBranch) : pending;
+    if (targets.length === 0) return;
+    setSyncingOffline(true);
+    let syncedCount = 0;
+    try {
+      for (const item of targets) {
+        const res = await fetch('/api/control/queue', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'walk_in',
+            client_uuid: item.client_uuid,
+            name: item.name,
+            phone: item.phone,
+            branch: item.branch,
+            doctor_id: item.doctor_id,
+            service_id: item.service_id,
+            notes: `${item.notes ? item.notes + ' · ' : ''}[Offline: ${item.offline_code}]`,
+            token_date: item.token_date,
+          }),
+        });
+        if (res.ok) {
+          await removeOfflineWalkIn(item.client_uuid);
+          syncedCount++;
+        }
+      }
+      if (syncedCount > 0) {
+        notify(`Synced ${syncedCount} offline walk-in token(s) to database!`);
+        broadcastSync();
+        loadAll(true);
+      }
+    } catch {
+      // Still offline; auto-retries when internet reconnects
+    } finally {
+      setSyncingOffline(false);
+      refreshOfflineOutbox();
+    }
+  }, [lockedBranch, syncingOffline, loadAll, notify, broadcastSync, refreshOfflineOutbox]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setIsOnline(navigator.onLine);
+    refreshOfflineOutbox();
+    const onOnline = () => {
+      setIsOnline(true);
+      if (authed) syncOfflineOutbox();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [authed, refreshOfflineOutbox, syncOfflineOutbox]);
+
+  useEffect(() => {
+    if (!authed || lockedBranch) return;
+    fetch('/api/control/staff', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setOwnerOtpEmail(d.owner_otp_email || '');
+        if (d.control1) {
+          setC1Id(d.control1.username || '');
+          setC1Email(d.control1.otp_email || '');
+          setC1HasPw(Boolean(d.control1.has_password));
+        }
+        if (d.control2) {
+          setC2Id(d.control2.username || '');
+          setC2Email(d.control2.otp_email || '');
+          setC2HasPw(Boolean(d.control2.has_password));
+        }
+      })
+      .catch(() => {});
+  }, [authed, lockedBranch]);
+
   async function login(e: React.FormEvent) {
     e.preventDefault();
     setErr('');
     const r = await fetch('/api/control/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: pw }),
+      body: JSON.stringify({
+        scope: lockedBranch === 'DHA Phase 5' ? 'control1' : lockedBranch === 'Model Town' ? 'control2' : 'owner',
+        username: lockedBranch ? loginId.trim() : undefined,
+        password: pw,
+      }),
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -428,15 +545,29 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
               DW
             </span>
             <div>
-              <h1 className="text-xl font-extrabold">DWA Staff Control</h1>
+              <h1 className="text-xl font-extrabold">{lockedBranch ? (lockedBranch === 'DHA Phase 5' ? 'DHA Reception Desk' : 'Model Town Reception') : 'DWA Owner Control'}</h1>
               <p className="text-xs text-neutral-400">Live Queue &amp; Time Slot Admin Panel</p>
             </div>
           </div>
 
           <form onSubmit={login} className="mt-8 space-y-4">
+            {lockedBranch && (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-neutral-300">
+                  {lockedBranch === 'DHA Phase 5' ? 'DHA Reception ID' : 'Model Town Reception ID'}
+                </label>
+                <input
+                  required
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value)}
+                  placeholder={lockedBranch === 'DHA Phase 5' ? 'e.g. dha_desk' : 'e.g. modeltown_desk'}
+                  className="w-full rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-sm font-semibold text-white placeholder-neutral-400 outline-none focus:border-[#E3F574]"
+                />
+              </div>
+            )}
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-neutral-300">
-                Admin Password
+                {lockedBranch ? 'Reception Password' : 'Owner Admin Password'}
               </label>
               <div className="relative">
                 <input
@@ -497,11 +628,15 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
     { id: 'doctors', label: 'Doctors', icon: <Stethoscope className="h-4 w-4" /> },
     { id: 'services', label: 'Services', icon: <ShieldCheck className="h-4 w-4" /> },
     { id: 'media', label: 'Media & Cards', icon: <ImageIcon className="h-4 w-4" /> },
+    { id: 'staff', label: 'Staff & Passwords', icon: <KeyRound className="h-4 w-4" /> },
     { id: 'patients', label: 'Patients', icon: <Users className="h-4 w-4" /> },
     { id: 'settings', label: 'Webhooks', icon: <Webhook className="h-4 w-4" /> },
   ];
   const branchOnlyTabs: Tab[] = ['queue', 'walk_in', 'history', 'closures', 'breaks', 'policies', 'patients'];
-  const navItems = isBranchLocked ? allNavItems.filter((n) => branchOnlyTabs.includes(n.id)) : allNavItems;
+  const ownerOnlyTabs: Tab[] = ['doctors', 'services', 'media', 'staff', 'settings'];
+  const navItems = isBranchLocked
+    ? allNavItems.filter((n) => branchOnlyTabs.includes(n.id))
+    : allNavItems.filter((n) => ownerOnlyTabs.includes(n.id));
 
   return (
     <div className="min-h-screen bg-[#ECEEF0] text-[#0F1012]">
@@ -521,10 +656,10 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                   DW
                 </span>
                 <div>
-                  <div className="text-sm font-extrabold">DWA Control</div>
-                  <div className="flex items-center gap-1.5 text-[11px] text-[#E3F574]">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#E3F574]" />
-                    Live Sync On
+                  <div className="text-sm font-extrabold">{lockedBranch ? (lockedBranch === 'DHA Phase 5' ? 'DHA Reception' : 'Model Town Desk') : 'Owner Control'}</div>
+                  <div className={`flex items-center gap-1.5 text-[11px] ${isOnline ? 'text-[#E3F574]' : 'text-amber-300'}`}>
+                    {isOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
+                    {isOnline ? 'Online' : 'Offline Mode'}{offlineItems.length > 0 ? ` · ${offlineItems.length} Pending` : ''}
                   </div>
                 </div>
               </div>
@@ -1049,6 +1184,76 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
           })()}
 
           {/* TAB: DEDICATED WALK-IN DESK */}
+          {tab === 'walk_in' && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-[22px] border border-black/10 bg-white px-5 py-3.5 shadow-sm">
+              <div className="flex items-center gap-2.5 text-xs font-bold">
+                {isOnline ? <Wifi className="h-4 w-4 text-emerald-600" /> : <WifiOff className="h-4 w-4 text-amber-600" />}
+                <span>
+                  {isOnline ? 'Internet Connected' : 'Offline Mode Active'} ·{' '}
+                  <strong className={offlineItems.length > 0 ? 'text-amber-700' : 'text-emerald-700'}>
+                    {offlineItems.length} Offline Token(s) Pending Sync
+                  </strong>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!wiName.trim() || wiPhone.replace(/\D/g, '').length < 10) {
+                      notify('Enter patient name & valid phone first.');
+                      return;
+                    }
+                    const branchToUse = (lockedBranch || wiBranch) === 'Model Town' ? 'Model Town' : 'DHA Phase 5';
+                    const nowPkt = new Date(Date.now() + 5 * 3600000);
+                    const dateStr = nowPkt.toISOString().slice(0, 10);
+                    const ddmmyy = `${dateStr.slice(8, 10)}-${dateStr.slice(5, 7)}`;
+                    const tag = branchToUse === 'Model Town' ? 'MT' : 'DHA';
+                    const localNum = 100 + offlineItems.length + 1;
+                    const offCode = `${tag} ${ddmmyy}-W${localNum}`;
+                    const uuid = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `off_${Date.now()}_${Math.random()}`;
+                    await saveOfflineWalkIn({
+                      client_uuid: uuid,
+                      offline_code: offCode,
+                      branch: branchToUse,
+                      name: wiName.trim(),
+                      phone: wiPhone.trim(),
+                      doctor_id: wiDoc ? Number(wiDoc) : null,
+                      service_id: wiSvc ? Number(wiSvc) : null,
+                      notes: wiNotes.trim(),
+                      token_date: dateStr,
+                      created_at: Date.now(),
+                    });
+                    setOfflineSavedCode(offCode);
+                    setWiName('');
+                    setWiPhone('');
+                    setWiNotes('');
+                    await refreshOfflineOutbox();
+                    notify(`Saved offline: ${offCode} (auto-syncs when online)`);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#0F1012] bg-[#FAFAFB] px-4 py-1.5 text-xs font-bold text-[#0F1012] hover:bg-[#E3F574]"
+                >
+                  <WifiOff className="h-3.5 w-3.5" />
+                  Save Offline Token
+                </button>
+                {offlineItems.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={syncingOffline}
+                    onClick={syncOfflineOutbox}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#0F1012] px-4 py-1.5 text-xs font-bold text-[#E3F574] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${syncingOffline ? 'animate-spin' : ''}`} />
+                    {syncingOffline ? 'Syncing...' : `Sync Now (${offlineItems.length})`}
+                  </button>
+                )}
+              </div>
+              {offlineSavedCode && (
+                <div className="w-full rounded-xl bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900">
+                  Last offline token saved locally: <span className="tabular-nums">{offlineSavedCode}</span> — will auto-sync to D1 as soon as internet reconnects.
+                </div>
+              )}
+            </div>
+          )}
           {tab === 'walk_in' && (
             <div className="rounded-[28px] bg-white p-7 shadow-sm sm:p-10">
               <div className="max-w-xl">
@@ -2080,6 +2285,152 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                   </div>
                 ))
               )}
+            </div>
+          )}
+
+          {/* TAB: OWNER STAFF & PASSWORDS (CONTROL 1 & CONTROL 2 + OTP GMAIL READY) */}
+          {tab === 'staff' && !isBranchLocked && (
+            <div className="space-y-5">
+              <div className="rounded-[26px] bg-[#0F1012] p-6 text-white">
+                <div className="text-xs font-bold uppercase tracking-widest text-[#E3F574]">
+                  Owner Security Hub
+                </div>
+                <h3 className="mt-1 text-xl font-extrabold">
+                  Manage Reception Logins &amp; OTP Email
+                </h3>
+                <p className="mt-1 text-xs text-neutral-300">
+                  Both reception desks require their own ID + Password. Passwords are PBKDF2-hashed in the backend (never visible in browser). Updating a password immediately signs out that desk&apos;s old sessions.
+                </p>
+              </div>
+
+              <div className="grid gap-5 lg:grid-cols-2">
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const res = await post('/api/control/staff', {
+                      action: 'save_staff',
+                      scope: 'control1',
+                      username: c1Id,
+                      password: c1Pw,
+                      otp_email: c1Email,
+                    }, 'DHA Reception login saved!');
+                    if (res.ok) {
+                      setC1Pw('');
+                      setC1HasPw(true);
+                    }
+                  }}
+                  className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-extrabold">Control 1 — DHA Phase 5 Reception</div>
+                      <div className="text-[11px] text-[#646B70]">Login URL: /control1</div>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${c1HasPw ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {c1HasPw ? 'Password Set' : 'Not Configured'}
+                    </span>
+                  </div>
+                  <input
+                    required
+                    value={c1Id}
+                    onChange={(e) => setC1Id(e.target.value)}
+                    placeholder="Reception ID (e.g. dha_desk)"
+                    className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
+                  />
+                  <input
+                    type="password"
+                    value={c1Pw}
+                    onChange={(e) => setC1Pw(e.target.value)}
+                    placeholder={c1HasPw ? 'New Password (leave blank to keep current)' : 'Set Password (6+ chars)'}
+                    className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
+                  />
+                  <input
+                    type="email"
+                    value={c1Email}
+                    onChange={(e) => setC1Email(e.target.value)}
+                    placeholder="Gmail for future OTP (optional)"
+                    className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
+                  />
+                  <button className="w-full rounded-full bg-[#0F1012] py-3 text-xs font-bold text-white">
+                    Save DHA Reception Login
+                  </button>
+                </form>
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const res = await post('/api/control/staff', {
+                      action: 'save_staff',
+                      scope: 'control2',
+                      username: c2Id,
+                      password: c2Pw,
+                      otp_email: c2Email,
+                    }, 'Model Town Desk login saved!');
+                    if (res.ok) {
+                      setC2Pw('');
+                      setC2HasPw(true);
+                    }
+                  }}
+                  className="space-y-4 rounded-[26px] bg-white p-6 shadow-sm"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-extrabold">Control 2 — Model Town Reception</div>
+                      <div className="text-[11px] text-[#646B70]">Login URL: /control2</div>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${c2HasPw ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                      {c2HasPw ? 'Password Set' : 'Not Configured'}
+                    </span>
+                  </div>
+                  <input
+                    required
+                    value={c2Id}
+                    onChange={(e) => setC2Id(e.target.value)}
+                    placeholder="Reception ID (e.g. modeltown_desk)"
+                    className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
+                  />
+                  <input
+                    type="password"
+                    value={c2Pw}
+                    onChange={(e) => setC2Pw(e.target.value)}
+                    placeholder={c2HasPw ? 'New Password (leave blank to keep current)' : 'Set Password (6+ chars)'}
+                    className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
+                  />
+                  <input
+                    type="email"
+                    value={c2Email}
+                    onChange={(e) => setC2Email(e.target.value)}
+                    placeholder="Gmail for future OTP (optional)"
+                    className="w-full rounded-xl border border-black/15 px-4 py-3 text-sm font-semibold outline-none"
+                  />
+                  <button className="w-full rounded-full bg-[#0F1012] py-3 text-xs font-bold text-white">
+                    Save Model Town Login
+                  </button>
+                </form>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  post('/api/control/staff', { action: 'save_owner_otp', otp_email: ownerOtpEmail }, 'Owner OTP Gmail saved!');
+                }}
+                className="flex flex-col gap-3 rounded-[26px] bg-white p-6 shadow-sm sm:flex-row sm:items-center"
+              >
+                <div className="flex-1">
+                  <div className="text-sm font-extrabold">Owner Gmail (Reserved for 2FA OTP)</div>
+                  <p className="text-xs text-[#646B70]">OTP delivery will be activated when you enable the email provider later.</p>
+                </div>
+                <input
+                  type="email"
+                  value={ownerOtpEmail}
+                  onChange={(e) => setOwnerOtpEmail(e.target.value)}
+                  placeholder="owner@gmail.com"
+                  className="rounded-xl border border-black/15 px-4 py-2.5 text-sm font-semibold outline-none sm:w-64"
+                />
+                <button className="rounded-full bg-[#E3F574] px-6 py-2.5 text-xs font-extrabold text-[#0F1012]">
+                  Save Gmail
+                </button>
+              </form>
             </div>
           )}
 

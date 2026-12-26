@@ -539,14 +539,8 @@ export async function autoRescheduleConflicts(env, { date, branch, doctorId = 'a
 }
 
 export async function requireAdmin(request, env) {
-  const cookies = parseCookies(request.headers.get('Cookie'));
-  const token = cookies.dwa_admin;
-  if (!token) return false;
-  const tokenHash = await sha256Hex(token);
-  const row = await env.DB.prepare(
-    `SELECT token_hash FROM admin_sessions WHERE token_hash = ?1 AND expires_at > datetime('now')`
-  ).bind(tokenHash).first();
-  return !!row;
+  const sess = await getControlSession(request, env);
+  return !!sess;
 }
 
 export async function getAuthenticatedPatient(request, env) {
@@ -835,4 +829,59 @@ export async function rippleRescheduleAfter(env, { date, branch, doctorId = null
   }
 
   return { shifted, overflow };
+}
+
+/**
+ * Role-aware session resolver (Zero D1 migration needed!).
+ * Owner session lives in admin_sessions table (token_hash).
+ * Reception sessions (control1 = DHA Phase 5, control2 = Model Town) live in settings.staff_sessions_json.
+ * Changing a receptionist's password instantly revokes all their active sessions!
+ */
+export async function getControlSession(request, env) {
+  const cookies = parseCookies(request.headers.get('Cookie'));
+  const token = cookies.dwa_admin;
+  if (!token) return null;
+  const tokenHash = await sha256Hex(token);
+
+  // 1. Check Owner session in admin_sessions
+  try {
+    const ownerRow = await env.DB.prepare(
+      `SELECT token_hash FROM admin_sessions WHERE token_hash = ?1 AND expires_at > datetime('now')`
+    ).bind(tokenHash).first();
+    if (ownerRow) return { role: 'owner', branch: null, tokenHash };
+  } catch {}
+
+  // 2. Check Receptionist session in settings.staff_sessions_json
+  try {
+    const sessions = await getSettingJson(env, 'staff_sessions_json', []);
+    const nowMs = Date.now();
+    const match = (Array.isArray(sessions) ? sessions : []).find(
+      (s) => s && s.token_hash === tokenHash && Number(s.expires_ms || 0) > nowMs
+    );
+    if (match) {
+      return {
+        role: 'reception',
+        branch: normalizeBranch(match.branch),
+        username: match.username || '',
+        scope: match.scope === 'control2' ? 'control2' : 'control1',
+        tokenHash,
+      };
+    }
+  } catch {}
+  return null;
+}
+
+export async function requireOwner(request, env) {
+  const sess = await getControlSession(request, env);
+  return sess && sess.role === 'owner' ? sess : null;
+}
+
+export async function requireBranchOrOwner(request, env, requestedBranch = null) {
+  const sess = await getControlSession(request, env);
+  if (!sess) return null;
+  if (sess.role === 'owner') return sess;
+  if (requestedBranch && requestedBranch !== 'All' && normalizeBranch(requestedBranch) !== sess.branch) {
+    return null;
+  }
+  return sess;
 }

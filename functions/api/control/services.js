@@ -1,4 +1,4 @@
-import { jsonResponse, requireAdmin, isSafeImageUrl } from '../../_lib/security.js';
+import { jsonResponse, requireAdmin, requireOwner, isSafeImageUrl } from '../../_lib/security.js';
 
 export async function onRequestGet({ request, env }) {
   if (!(await requireAdmin(request, env))) return jsonResponse({ error: 'Unauthorized' }, 401);
@@ -7,7 +7,7 @@ export async function onRequestGet({ request, env }) {
 }
 
 export async function onRequestPost({ request, env }) {
-  if (!(await requireAdmin(request, env))) return jsonResponse({ error: 'Unauthorized' }, 401);
+  if (!(await requireOwner(request, env))) return jsonResponse({ error: 'Owner access required.' }, 403);
   let b;
   try { b = await request.json(); } catch { return jsonResponse({ error: 'Invalid JSON' }, 400); }
 

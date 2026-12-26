@@ -1,6 +1,14 @@
-import { jsonResponse, requireAdmin } from '../../_lib/security.js';
+import { jsonResponse, getControlSession } from '../../_lib/security.js';
 
 export async function onRequestGet({ request, env }) {
-  const ok = await requireAdmin(request, env);
-  return ok ? jsonResponse({ authenticated: true }) : jsonResponse({ authenticated: false }, 401);
+  if (!env.DB) return jsonResponse({ authenticated: false }, 500);
+  const sess = await getControlSession(request, env);
+  if (!sess) return jsonResponse({ authenticated: false }, 401);
+  return jsonResponse({
+    authenticated: true,
+    role: sess.role,
+    branch: sess.branch,
+    scope: sess.scope || 'owner',
+    username: sess.username || 'Owner',
+  });
 }

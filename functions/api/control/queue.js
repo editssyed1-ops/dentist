@@ -1,6 +1,9 @@
 import {
   jsonResponse,
   requireAdmin,
+  getControlSession,
+  getSettingJson,
+  setSetting,
   getPktDateString,
   issueNextToken,
   fireWebhook,
@@ -23,13 +26,14 @@ import {
 
 export async function onRequestGet({ request, env }) {
   if (!env.DB) return jsonResponse({ error: 'D1 binding missing' }, 500);
-  if (!(await requireAdmin(request, env))) return jsonResponse({ error: 'Unauthorized' }, 401);
+  const sess = await getControlSession(request, env);
+  if (!sess) return jsonResponse({ error: 'Unauthorized' }, 401);
 
   const url = new URL(request.url);
   const today = getPktDateString();
   const rawDate = url.searchParams.get('date') || today;
   const date = isValidDateStr(rawDate) ? rawDate : today;
-  const branch = url.searchParams.get('branch') || 'All';
+  const branch = sess.role === 'reception' ? sess.branch : (url.searchParams.get('branch') || 'All');
   const showAll = url.searchParams.get('all') === '1';
 
   const baseSelect = `
@@ -129,13 +133,22 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Invalid JSON' }, 400);
   }
 
-  // 1. Add live Walk-In Token
+  // 1. Add live Walk-In Token (supports idempotent offline sync via client_uuid!)
   if (b.action === 'walk_in') {
+    const sess = await getControlSession(request, env);
+    if (!sess) return jsonResponse({ error: 'Unauthorized' }, 401);
+    const clientUuid = b.client_uuid ? String(b.client_uuid).trim().slice(0, 80) : '';
+    if (clientUuid) {
+      const synced = await getSettingJson(env, 'synced_client_uuids_json', []);
+      if (Array.isArray(synced) && synced.includes(clientUuid)) {
+        return jsonResponse({ ok: true, duplicate_ignored: true, message: 'Already synced.' });
+      }
+    }
     const name = String(b.name || '').trim();
     if (!name || !isValidPkPhone(b.phone)) {
       return jsonResponse({ error: 'Valid patient name and Pakistani phone number are required.' }, 400);
     }
-    const branch = normalizeBranch(b.branch);
+    const branch = sess.role === 'reception' ? sess.branch : normalizeBranch(b.branch);
     const tokenDate = isValidDateStr(b.token_date) ? b.token_date : getPktDateString();
     if (isSundayDate(tokenDate) && !b.force_closed) {
       return jsonResponse({ error: `${tokenDate} is Sunday (clinic closed).` }, 409);
@@ -160,6 +173,11 @@ export async function onRequestPost(context) {
       dateStr: tokenDate,
       notes: b.notes || '',
     });
+    if (clientUuid) {
+      const synced = await getSettingJson(env, 'synced_client_uuids_json', []);
+      const nextSynced = [clientUuid, ...(Array.isArray(synced) ? synced : [])].slice(0, 500);
+      await setSetting(env, 'synced_client_uuids_json', JSON.stringify(nextSynced));
+    }
     return jsonResponse({ ok: true, token: created }, 201);
   }
 

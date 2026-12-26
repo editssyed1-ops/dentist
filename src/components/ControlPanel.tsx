@@ -82,13 +82,13 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
   const [clStartTime, setClStartTime] = useState('09:00');
   const [clEndDate, setClEndDate] = useState('');
   const [clEndTime, setClEndTime] = useState('21:00');
-  const [dbBranch, setDbBranch] = useState(lockedBranch || 'DHA Phase 5');
+  const [dbBranch, setDbBranch] = useState<string>(lockedBranch || 'DHA Phase 5');
   const [dbDoc, setDbDoc] = useState('all');
   const [dbStart, setDbStart] = useState('13:30');
   const [dbEnd, setDbEnd] = useState('14:30');
   const [dbLabel, setDbLabel] = useState('Lunch & Prayer Break');
   const [ebDate, setEbDate] = useState('');
-  const [ebBranch, setEbBranch] = useState(lockedBranch || 'DHA Phase 5');
+  const [ebBranch, setEbBranch] = useState<string>(lockedBranch || 'DHA Phase 5');
   const [ebDoc, setEbDoc] = useState('all');
   const [ebStart, setEbStart] = useState('15:00');
   const [ebEnd, setEbEnd] = useState('16:00');
@@ -115,7 +115,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
   // Walk-In form
   const [wiName, setWiName] = useState('');
   const [wiPhone, setWiPhone] = useState('');
-  const [wiBranch, setWiBranch] = useState(lockedBranch || 'DHA Phase 5');
+  const [wiBranch, setWiBranch] = useState<string>(lockedBranch || 'DHA Phase 5');
   const [wiDoc, setWiDoc] = useState('');
   const [wiSvc, setWiSvc] = useState('');
   const [wiNotes, setWiNotes] = useState('');

@@ -51,17 +51,23 @@ export async function onRequestPost(context) {
   if (tokenDate < today) {
     return jsonResponse({ error: 'Cannot book a token for a past date.' }, 400);
   }
+  const maxDate = addDaysToDateStr(today, 30);
+  if (tokenDate > maxDate) {
+    return jsonResponse({ error: 'Please select a date within the next 30 days.' }, 400);
+  }
   // If booking for TODAY after clinic closing hours (e.g. 11:45 PM), auto-advance reservation to the next open clinic day
   // so the patient STILL gets a real sequential token number instead of an impossible expired same-day slot!
   const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
   if (tokenDate === today) {
     const todayFloor = getSlotFloorForDate(today, hours);
-    if (todayFloor.isEndedToday && !body.token_date) {
+    if (todayFloor.isEndedToday) {
+      if (body.token_date) {
+        return jsonResponse(
+          { error: `Today's ${branch} clinic hours (${hours.label}) have already ended. Please choose tomorrow or a later open date.` },
+          409
+        );
+      }
       tokenDate = await findNextOpenDate(env, addDaysToDateStr(today, 1), branch);
-      autoAdvancedDate = true;
-    } else if (todayFloor.isEndedToday && body.token_date) {
-      const nextOpen = await findNextOpenDate(env, addDaysToDateStr(today, 1), branch);
-      tokenDate = nextOpen;
       autoAdvancedDate = true;
     }
   }

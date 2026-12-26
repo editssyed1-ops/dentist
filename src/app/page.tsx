@@ -208,7 +208,40 @@ export default function HomePage() {
   const [scrollPct, setScrollPct] = useState(0);
 
   // Live inline token form state
+  const getPktInfo = () => {
+    const pkt = new Date(Date.now() + 5 * 60 * 60 * 1000);
+    const dateStr = pkt.toISOString().slice(0, 10);
+    const totalSecs = pkt.getUTCHours() * 3600 + pkt.getUTCMinutes() * 60 + pkt.getUTCSeconds();
+    return { dateStr, totalSecs };
+  };
+  const isDateSunday = (ds: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ds)) return false;
+    return new Date(`${ds}T00:00:00Z`).getUTCDay() === 0;
+  };
+  const addDaysStr = (ds: string, days: number) => {
+    const d = new Date(`${ds}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
+  const isBranchEndedForDate = (bName: string, ds: string) => {
+    const { dateStr, totalSecs } = getPktInfo();
+    if (ds < dateStr) return true;
+    if (ds === dateStr) {
+      const closeSec = bName === 'Model Town' ? 21 * 3600 : 19 * 3600;
+      return totalSecs >= closeSec;
+    }
+    return false;
+  };
+  const getInitialPreferredDate = () => {
+    const { dateStr, totalSecs } = getPktInfo();
+    // After 9:00 PM PKT (both branches closed) or Sunday, default to next open day
+    let d = totalSecs >= 21 * 3600 ? addDaysStr(dateStr, 1) : dateStr;
+    while (isDateSunday(d)) d = addDaysStr(d, 1);
+    return d;
+  };
+
   const [branch, setBranch] = useState('DHA Phase 5');
+  const [preferredDate, setPreferredDate] = useState<string>(() => getInitialPreferredDate());
   const [selectedDoctorId, setSelectedDoctorId] = useState('1');
   const [selectedServiceId, setSelectedServiceId] = useState('1');
   const [fullName, setFullName] = useState('');
@@ -323,6 +356,21 @@ export default function HomePage() {
       setBookError('Please enter your full name and a valid Pakistani phone number.');
       return;
     }
+    const { dateStr: pktToday } = getPktInfo();
+    if (!preferredDate || preferredDate < pktToday) {
+      setBookError('Please select today or a future date.');
+      return;
+    }
+    if (isDateSunday(preferredDate)) {
+      setBookError('Clinic is closed on Sundays. Please choose Monday to Saturday.');
+      return;
+    }
+    const dhaClosed = isBranchEndedForDate('DHA Phase 5', preferredDate);
+    const mtClosed = isBranchEndedForDate('Model Town', preferredDate);
+    if (dhaClosed && mtClosed) {
+      setBookError(`Clinic hours for ${preferredDate} have already ended. Please choose tomorrow or a later date.`);
+      return;
+    }
     if (createAccount && password.length < 6) {
       setBookError('Password must be at least 6 characters.');
       return;
@@ -346,6 +394,7 @@ export default function HomePage() {
           doctor_id: Number(selectedDoctorId) || null,
           service_id: Number(selectedServiceId) || null,
           branch: chosenBranch,
+          token_date: preferredDate,
           notes: notes.trim(),
           create_account: createAccount,
           password: createAccount ? password : undefined,
@@ -1188,17 +1237,52 @@ export default function HomePage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-[#4B5357]">
-                      Email (optional)
-                    </label>
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
-                    />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#4B5357]">
+                        Preferred Date *
+                      </label>
+                      <input
+                        required
+                        type="date"
+                        min={getPktInfo().dateStr}
+                        max={addDaysStr(getPktInfo().dateStr, 30)}
+                        value={preferredDate}
+                        onChange={(e) => {
+                          setPreferredDate(e.target.value);
+                          setBookError('');
+                        }}
+                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
+                      />
+                      {isDateSunday(preferredDate) ? (
+                        <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                          Closed on Sundays. Pick Monday–Saturday.
+                        </p>
+                      ) : preferredDate === getPktInfo().dateStr &&
+                        isBranchEndedForDate('DHA Phase 5', preferredDate) &&
+                        isBranchEndedForDate('Model Town', preferredDate) ? (
+                        <p className="mt-1 text-[11px] font-semibold text-red-600">
+                          Today&apos;s clinic hours have ended. Please choose tomorrow.
+                        </p>
+                      ) : preferredDate === getPktInfo().dateStr &&
+                        isBranchEndedForDate(branch, preferredDate) ? (
+                        <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                          {branch} hours ended today — pick another date or branch.
+                        </p>
+                      ) : null}
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#4B5357]">
+                        Email (optional)
+                      </label>
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-sm outline-none focus:border-[#0F1012]"
+                      />
+                    </div>
                   </div>
 
                   <div>
@@ -1346,72 +1430,75 @@ export default function HomePage() {
         </footer>
       </div>
 
-      {/* Confirm Branch Popup Modal (Prevents Wrong-Branch Bookings) */}
-      {branchConfirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-[30px] bg-white p-6 text-[#0F1012] shadow-2xl sm:p-8">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-widest text-[#646B70]">
-                  Final Step · Confirm Location
-                </div>
-                <h3 className="mt-1 text-2xl font-extrabold tracking-tight">
-                  Which branch are you visiting?
-                </h3>
+      {/* Clean, Minimal Branch Selection Popup */}
+      {branchConfirmOpen && (() => {
+        const dhaClosed = isBranchEndedForDate('DHA Phase 5', preferredDate);
+        const mtClosed = isBranchEndedForDate('Model Town', preferredDate);
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+            <div className="w-full max-w-md rounded-[28px] bg-white p-6 text-[#0F1012] shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xl font-extrabold tracking-tight">Select a branch</h3>
+                <button
+                  type="button"
+                  onClick={() => setBranchConfirmOpen(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-[#646B70] transition hover:bg-neutral-100 hover:text-[#0F1012]"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
+              <p className="mt-1 text-xs text-[#646B70]">Date: {preferredDate}</p>
+
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={dhaClosed}
+                  onClick={() => finalizeBooking('DHA Phase 5')}
+                  className={`rounded-2xl border p-4 text-left transition ${
+                    dhaClosed
+                      ? 'cursor-not-allowed border-black/5 bg-neutral-50 opacity-50'
+                      : branch === 'DHA Phase 5'
+                      ? 'border-[#0F1012] bg-[#0F1012] text-white'
+                      : 'border-black/10 bg-white hover:border-[#0F1012]'
+                  }`}
+                >
+                  <div className="text-sm font-extrabold">DHA Phase 5</div>
+                  <div className={`mt-1 text-[11px] font-medium ${!dhaClosed && branch === 'DHA Phase 5' ? 'text-neutral-300' : 'text-[#646B70]'}`}>
+                    {dhaClosed ? 'Hours ended' : '11 AM – 7 PM'}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={mtClosed}
+                  onClick={() => finalizeBooking('Model Town')}
+                  className={`rounded-2xl border p-4 text-left transition ${
+                    mtClosed
+                      ? 'cursor-not-allowed border-black/5 bg-neutral-50 opacity-50'
+                      : branch === 'Model Town'
+                      ? 'border-[#0F1012] bg-[#0F1012] text-white'
+                      : 'border-black/10 bg-white hover:border-[#0F1012]'
+                  }`}
+                >
+                  <div className="text-sm font-extrabold">Model Town</div>
+                  <div className={`mt-1 text-[11px] font-medium ${!mtClosed && branch === 'Model Town' ? 'text-neutral-300' : 'text-[#646B70]'}`}>
+                    {mtClosed ? 'Hours ended' : '4 PM – 9 PM'}
+                  </div>
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setBranchConfirmOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-black/15 text-[#0F1012] hover:bg-neutral-100"
-                aria-label="Close"
+                className="mt-4 w-full py-2 text-xs font-semibold text-[#646B70] transition hover:text-[#0F1012]"
               >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <p className="mt-2 text-xs text-[#5A6266]">
-              Tap your preferred Lahore branch below to generate your live token immediately.
-            </p>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => finalizeBooking('DHA Phase 5')}
-                className={`rounded-2xl border-2 p-4 text-left transition hover:border-[#0F1012] hover:bg-[#FAFAFB] ${
-                  branch === 'DHA Phase 5' ? 'border-[#0F1012] bg-[#FAFAFB]' : 'border-black/10'
-                }`}
-              >
-                <span className="inline-block rounded-full bg-[#E3F574] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0F1012]">
-                  DHA Series (ON)
-                </span>
-                <div className="mt-2.5 text-base font-extrabold">DHA Phase 5</div>
-                <div className="mt-1 text-[11px] leading-snug text-[#5A6266]">
-                  148, Sector C, Commercial Area, DHA Phase 5
-                </div>
-                <div className="mt-2 text-[11px] font-bold text-[#0F1012]">
-                  Mon–Sat: 11:00 AM – 7:00 PM
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => finalizeBooking('Model Town')}
-                className={`rounded-2xl border-2 p-4 text-left transition hover:border-[#0F1012] hover:bg-[#FAFAFB] ${
-                  branch === 'Model Town' ? 'border-[#0F1012] bg-[#FAFAFB]' : 'border-black/10'
-                }`}
-              >
-                <span className="inline-block rounded-full bg-[#0F1012] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                  MT Series (ON)
-                </span>
-                <div className="mt-2.5 text-base font-extrabold">Model Town</div>
-                <div className="mt-1 text-[11px] leading-snug text-[#5A6266]">
-                  Shop 14–15, C Block, Bank Square Market
-                </div>
-                <div className="mt-2 text-[11px] font-bold text-[#0F1012]">
-                  Mon–Sat: 4:00 PM – 9:00 PM
-                </div>
+                Cancel
               </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

@@ -12,7 +12,6 @@ import {
   KeyRound,
   Wifi,
   WifiOff,
-  RefreshCw,
   ArrowLeft,
   Bell,
   CalendarClock,

@@ -95,7 +95,14 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
   const [c2HasPw, setC2HasPw] = useState(false);
   const [err, setErr] = useState('');
   const [tab, setTab] = useState<Tab>(lockedBranch ? 'queue' : 'doctors');
+  const getPktToday = () => new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const addPktDays = (ds: string, days: number) => {
+    const d = new Date(`${ds}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  };
   const [branchFilter, setBranchFilter] = useState<BranchFilter>(lockedBranch || 'All');
+  const [queueDate, setQueueDate] = useState<string>(() => getPktToday());
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -214,8 +221,8 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
       try {
         const qUrl =
           branchFilter === 'All'
-            ? '/api/control/queue'
-            : `/api/control/queue?branch=${encodeURIComponent(branchFilter)}`;
+            ? `/api/control/queue?date=${encodeURIComponent(queueDate)}`
+            : `/api/control/queue?date=${encodeURIComponent(queueDate)}&branch=${encodeURIComponent(branchFilter)}`;
         const histUrl =
           branchFilter === 'All'
             ? '/api/control/queue?all=1'
@@ -275,7 +282,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
         if (!silent) setLoading(false);
       }
     },
-    [branchFilter, wiDoc, wiSvc, currentScope, authHeaders, forceSignOut]
+    [branchFilter, queueDate, wiDoc, wiSvc, currentScope, authHeaders, forceSignOut]
   );
 
   // Check strictly scoped session (Owner login NEVER unlocks /control1 or /control2!)
@@ -353,7 +360,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
   // Load whenever authed or branch filter changes
   useEffect(() => {
     if (authed) loadAll();
-  }, [authed, branchFilter, loadAll]);
+  }, [authed, branchFilter, queueDate, loadAll]);
 
   // Ultra-fast 1-second live queue sync (single lightweight D1 call, in-flight locked, cache-busted)
   const loadQueueFast = useCallback(async () => {
@@ -364,8 +371,8 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
     try {
       const qUrl =
         branchFilter === 'All'
-          ? `/api/control/queue?fast=1&_t=${Date.now()}`
-          : `/api/control/queue?fast=1&branch=${encodeURIComponent(branchFilter)}&_t=${Date.now()}`;
+          ? `/api/control/queue?fast=1&date=${encodeURIComponent(queueDate)}&_t=${Date.now()}`
+          : `/api/control/queue?fast=1&date=${encodeURIComponent(queueDate)}&branch=${encodeURIComponent(branchFilter)}&_t=${Date.now()}`;
       const r = await fetch(qUrl, {
         cache: 'no-store',
         headers: authHeaders({ 'Cache-Control': 'no-cache', Pragma: 'no-cache' }),
@@ -388,7 +395,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
       window.clearTimeout(timer);
       queueInFlightRef.current = false;
     }
-  }, [branchFilter, authHeaders, forceSignOut]);
+  }, [branchFilter, queueDate, authHeaders, forceSignOut]);
 
   // Real-time auto-sync (BroadcastChannel instant + 1s lightweight queue sync + 15s full sync)
   useEffect(() => {
@@ -1016,6 +1023,48 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
           {/* TAB: LIVE QUEUE (Today Only — Clean Fixed Columns + View Invoice) */}
           {tab === 'queue' && (
             <div className="overflow-hidden rounded-[26px] bg-white shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/10 bg-[#FAFAFB] px-5 py-3.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#0F1012]">
+                    Queue Date:
+                  </span>
+                  <input
+                    type="date"
+                    min={getPktToday()}
+                    value={queueDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val) setQueueDate(val);
+                    }}
+                    className="rounded-full border border-black/15 bg-white px-3 py-1.5 text-xs font-bold text-[#0F1012] outline-none focus:border-[#0F1012]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setQueueDate(getPktToday())}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                      queueDate === getPktToday()
+                        ? 'bg-[#0F1012] text-white'
+                        : 'border border-black/15 bg-white text-[#0F1012] hover:bg-neutral-100'
+                    }`}
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQueueDate(addPktDays(getPktToday(), 1))}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                      queueDate === addPktDays(getPktToday(), 1)
+                        ? 'bg-[#0F1012] text-white'
+                        : 'border border-black/15 bg-white text-[#0F1012] hover:bg-neutral-100'
+                    }`}
+                  >
+                    Tomorrow
+                  </button>
+                </div>
+                <span className="rounded-full bg-[#E3F574] px-3 py-1 text-[11px] font-extrabold text-[#0F1012]">
+                  {queueDate === getPktToday() ? `Showing Today (${queueDate})` : `Viewing Future Date: ${queueDate}`}
+                </span>
+              </div>
           {upcomingTokens.length > 0 && (
             <div className="mb-5 rounded-[24px] border border-[#0F1012]/10 bg-[#F7FCE0] p-4 shadow-sm">
               <div className="mb-2.5 flex items-center justify-between">
@@ -1028,9 +1077,11 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
               </div>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {upcomingTokens.slice(0, 9).map((ut: any) => (
-                  <div
+                  <button
+                    type="button"
                     key={ut.id}
-                    className="flex items-center justify-between rounded-xl border border-black/10 bg-white px-3 py-2 text-xs"
+                    onClick={() => setQueueDate(ut.token_date)}
+                    className="flex w-full items-center justify-between rounded-xl border border-black/10 bg-white px-3 py-2 text-left text-xs transition hover:border-[#0F1012] hover:bg-neutral-50"
                   >
                     <div>
                       <div className="font-extrabold text-[#0F1012]">{ut.token_code}</div>
@@ -1040,7 +1091,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                       <div className="font-bold text-[#0F1012]">{ut.token_date}</div>
                       <div className="text-[10px] font-semibold text-[#646B70]">{ut.branch}</div>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>

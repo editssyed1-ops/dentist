@@ -51,6 +51,7 @@ interface IssuedToken {
   doctor_name: string;
   service_name: string;
   branch: string;
+  tracking_url?: string;
 }
 
 const FALLBACK_DOCTORS: Doctor[] = [

@@ -17,21 +17,44 @@ import {
   getSlotFloorForDate,
   addDaysToDateStr,
   findNextOpenDate,
+  getClientIp,
+  checkRateLimit,
+  verifyTurnstile,
+  getSettingJson,
+  setSetting,
+  generateTrackingSecret,
+  saveTrackingSecret,
+  verifyCsrf,
 } from '../_lib/security.js';
+import { sendBookingConfirmation } from '../_lib/notify.js';
 
 export async function onRequestPost(context) {
   const { request, env } = context;
-  if (!env.DB) {
-    return jsonResponse({ error: 'D1 database binding (DB) is not configured.' }, 500);
-  }
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: 'Invalid JSON payload.' }, 400);
+  if (!env.DB) return jsonResponse({ error: 'Service temporarily unavailable.' }, 500);
+  if (!verifyCsrf(request, env)) return jsonResponse({ error: 'Cross-site request blocked.' }, 403);
+
+  const ip = getClientIp(request);
+  const ipRl = await checkRateLimit(env, `book_ip:${ip}`, 15, 10 * 60 * 1000);
+  if (!ipRl.allowed) {
+    return jsonResponse({ error: 'Too many booking attempts. Please wait a few minutes.' }, 429);
   }
 
-  const name = String(body.name || '').trim();
+  let body;
+  try { body = await request.json(); } catch { return jsonResponse({ error: 'Invalid JSON payload.' }, 400); }
+
+  const ts = await verifyTurnstile(request, env, body.turnstile_token);
+  if (!ts.ok) return jsonResponse({ error: ts.error }, 403);
+
+  // Idempotency via client_uuid so retries never double-book
+  const clientUuid = body.client_uuid ? String(body.client_uuid).trim().slice(0, 80) : '';
+  if (clientUuid) {
+    const synced = await getSettingJson(env, 'synced_client_uuids_json', []);
+    if (Array.isArray(synced) && synced.includes(clientUuid)) {
+      return jsonResponse({ ok: true, duplicate_ignored: true, message: 'Booking already received.' }, 200);
+    }
+  }
+
+  const name = String(body.name || '').trim().slice(0, 80);
   const phone = normalizePkPhone(body.phone);
   const email = body.email ? String(body.email).trim().toLowerCase() : null;
   const branch = normalizeBranch(body.branch);
@@ -40,7 +63,11 @@ export async function onRequestPost(context) {
   let autoAdvancedDate = false;
 
   if (!name || !isValidPkPhone(phone)) {
-    return jsonResponse({ error: 'Valid name and Pakistani phone number are required.' }, 400);
+    return jsonResponse({ error: 'Valid name and phone number are required.' }, 400);
+  }
+  const phoneRl = await checkRateLimit(env, `book_ph:${phone}`, 5, 10 * 60 * 1000);
+  if (!phoneRl.allowed) {
+    return jsonResponse({ error: 'Too many requests for this phone number. Please wait.' }, 429);
   }
   if (email && !isValidEmail(email)) {
     return jsonResponse({ error: 'Please enter a valid email address.' }, 400);
@@ -55,8 +82,7 @@ export async function onRequestPost(context) {
   if (tokenDate > maxDate) {
     return jsonResponse({ error: 'Please select a date within the next 30 days.' }, 400);
   }
-  // If booking for TODAY after clinic closing hours (e.g. 11:45 PM), auto-advance reservation to the next open clinic day
-  // so the patient STILL gets a real sequential token number instead of an impossible expired same-day slot!
+
   const hours = BRANCH_HOURS[branch] || BRANCH_HOURS['DHA Phase 5'];
   if (tokenDate === today) {
     const todayFloor = getSlotFloorForDate(today, hours);
@@ -84,13 +110,15 @@ export async function onRequestPost(context) {
     );
   }
 
-  // Prevent accidental duplicate active token spam (same phone + branch + date)
-  const dup = await env.DB.prepare(
-    `SELECT token_code FROM tokens WHERE token_date = ?1 AND branch = ?2 AND patient_phone = ?3 AND status IN ('waiting', 'in_chair') LIMIT 1`
+  // Configurable max active tokens per phone per day
+  const maxRow = await env.DB.prepare(`SELECT value FROM settings WHERE key = 'booking_max_active_per_phone_day'`).first();
+  const maxPerDay = Math.max(1, Math.min(10, Number(maxRow?.value || 1) || 1));
+  const activeCountRow = await env.DB.prepare(
+    `SELECT COUNT(*) AS cnt FROM tokens WHERE token_date = ?1 AND branch = ?2 AND patient_phone = ?3 AND status IN ('waiting', 'in_chair')`
   ).bind(tokenDate, branch, phone).first();
-  if (dup) {
+  if (Number(activeCountRow?.cnt || 0) >= maxPerDay) {
     return jsonResponse(
-      { error: `You already have an active token (${dup.token_code}) for ${branch} on ${tokenDate}. Track it live instead.` },
+      { error: `You already have the maximum active booking(s) for ${branch} on ${tokenDate}.` },
       409
     );
   }
@@ -98,8 +126,14 @@ export async function onRequestPost(context) {
   let passwordHash = null;
   let isRegistered = false;
   if (body.create_account) {
-    if (!body.password || String(body.password).length < 6) {
-      return jsonResponse({ error: 'Account password must be at least 6 characters.' }, 400);
+    if (!body.password || String(body.password).length < 10) {
+      return jsonResponse({ error: 'Account password must be at least 10 characters.' }, 400);
+    }
+    const existingAcct = await env.DB.prepare(
+      `SELECT is_registered, password_hash FROM patients WHERE phone = ?1`
+    ).bind(phone).first();
+    if (existingAcct && (Number(existingAcct.is_registered) === 1 || existingAcct.password_hash)) {
+      return jsonResponse({ error: 'An account with this phone number already exists. Sign in instead.' }, 409);
     }
     passwordHash = await hashPassword(String(body.password));
     isRegistered = true;
@@ -117,30 +151,62 @@ export async function onRequestPost(context) {
       branch,
       source: 'online',
       dateStr: tokenDate,
-      notes: String(body.notes || '').trim(),
+      notes: String(body.notes || '').trim().slice(0, 400),
     });
+
+    // Generate cryptographically random tracking secret & store ONLY its SHA-256 hash
+    const trackingSecret = generateTrackingSecret();
+    await saveTrackingSecret(env, created.token_code, trackingSecret);
+    const origin = new URL(request.url).origin;
+    const trackingUrl = `${origin}/track?code=${encodeURIComponent(created.token_code)}&secret=${encodeURIComponent(trackingSecret)}`;
+
+    if (clientUuid) {
+      const synced = await getSettingJson(env, 'synced_client_uuids_json', []);
+      await setSetting(env, 'synced_client_uuids_json', JSON.stringify([clientUuid, ...(Array.isArray(synced) ? synced : [])].slice(0, 500)));
+    }
+
+    if (context?.waitUntil) {
+      context.waitUntil(
+        sendBookingConfirmation(env, {
+          email,
+          phone,
+          tokenCode: created.token_code,
+          branch,
+          date: tokenDate,
+          trackingUrl,
+        })
+      );
+    }
 
     const headers = {};
     if (isRegistered) {
       const p = await env.DB.prepare(`SELECT id FROM patients WHERE phone = ?1`).bind(phone).first();
       if (p) {
         const rawTok = randomTokenHex(32);
-        const hashTok = await sha256Hex(rawTok);
         await env.DB.prepare(
           `INSERT INTO patient_sessions (token_hash, patient_id, expires_at) VALUES (?1, ?2, datetime('now', '+14 days'))`
-        ).bind(hashTok, p.id).run();
+        ).bind(await sha256Hex(rawTok), p.id).run();
         headers['Set-Cookie'] = makeSessionCookie('dwa_patient', rawTok, 14 * 86400);
       }
     }
 
-    return jsonResponse({ ok: true, token: created, account_created: isRegistered }, 201, headers);
+    return jsonResponse(
+      {
+        ok: true,
+        token: created,
+        tracking_secret: trackingSecret,
+        tracking_url: trackingUrl,
+        auto_advanced_date: autoAdvancedDate,
+        date_note: autoAdvancedDate ? `Today's ${branch} hours ended, so your reservation is scheduled for ${tokenDate}.` : '',
+        account_created: isRegistered,
+      },
+      201,
+      headers
+    );
   } catch (err) {
     const msg = String(err?.message || '');
     if (msg.includes('UNIQUE') && msg.includes('email')) {
-      return jsonResponse(
-        { error: 'This email is already linked to another phone number. Leave email blank or use your original phone.' },
-        409
-      );
+      return jsonResponse({ error: 'This email is already linked to another account.' }, 409);
     }
     return jsonResponse({ error: 'Could not issue token right now. Please try again.' }, 500);
   }

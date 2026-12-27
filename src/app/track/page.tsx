@@ -152,7 +152,7 @@ function TrackContent() {
   // Live auto-sync (BroadcastChannel instant + 3s background sync + tab focus)
   useEffect(() => {
     if (!activeQuery) return;
-    const sync = () => fetchToken(activeQuery, true);
+    const sync = () => { if (document.visibilityState === 'visible') fetchToken(activeQuery, true); };
 
     let ch: BroadcastChannel | null = null;
     if ('BroadcastChannel' in window) {
@@ -164,7 +164,7 @@ function TrackContent() {
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('focus', sync);
-    const iv = window.setInterval(sync, 3000);
+    const iv = window.setInterval(sync, 1000);
 
     return () => {
       ch?.close();

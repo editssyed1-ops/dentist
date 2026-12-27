@@ -6,16 +6,9 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains; preload
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   X-Permitted-Cross-Domain-Policies: none
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https://res.cloudinary.com data: blob:; connect-src 'self' https://challenges.cloudflare.com https://res.cloudinary.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'
 
 /control
-  X-Robots-Tag: noindex, nofollow
-  Cache-Control: no-store, max-age=0
-
-/my-bookings
-  X-Robots-Tag: noindex, nofollow
-  Cache-Control: no-store, max-age=0
-
-/api/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store, max-age=0
 
@@ -26,3 +19,12 @@
 /control2
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store, max-age=0
+
+/my-bookings
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store, max-age=0
+
+/api/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store, no-cache, must-revalidate, private
+  Pragma: no-cache

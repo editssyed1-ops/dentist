@@ -1025,3 +1025,311 @@ export async function findNextOpenDate(env, startDate, branch, maxLookahead = 14
   }
   return candidate;
 }
+
+
+// === PRODUCTION SECURITY HARDENING LAYER ===
+
+export const SENSITIVE_KEY_RE = /(staff|session|auth|password|secret|token|otp|key|hash|webhook|synced_client|audit|rate_limit|ephemeral|stripe|twilio|resend|whatsapp|turnstile)/i;
+
+export const PUBLIC_SETTINGS_ALLOWLIST = new Set([
+  'clinic_name',
+  'clinic_tagline',
+  'clinic_phone',
+  'clinic_whatsapp',
+  'clinic_email',
+  'clinic_timezone',
+  'clinic_currency',
+  'token_prefix_online',
+  'token_prefix_walkin',
+  'avg_consult_mins',
+  'token_validity_days',
+  'booking_max_active_per_phone_day',
+  'turnstile_site_key',
+  'hero_image',
+  'logo_url',
+  'primary_color',
+  'accent_color',
+  'featured_card_1_image',
+  'featured_card_2_image',
+  'featured_card_1_title',
+  'featured_card_2_title',
+  'branch_1_name',
+  'branch_1_address',
+  'branch_1_hours',
+  'branch_2_name',
+  'branch_2_address',
+  'branch_2_hours',
+]);
+
+export function sanitizePublicSettings(rawRows) {
+  const out = {};
+  for (const row of rawRows || []) {
+    const k = String(row?.key || '').trim();
+    if (!k) continue;
+    if (SENSITIVE_KEY_RE.test(k)) continue;
+    if (!PUBLIC_SETTINGS_ALLOWLIST.has(k)) continue;
+    out[k] = row.value;
+  }
+  return out;
+}
+
+export function sanitizeAdminSettings(rawRows) {
+  const out = {};
+  for (const row of rawRows || []) {
+    const k = String(row?.key || '').trim();
+    if (!k) continue;
+    if (/^(staff_control|staff_sessions|owner_auth_fp|ephemeral_kv|tracking_secrets|synced_client|audit_log)/i.test(k)) continue;
+    out[k] = row.value;
+  }
+  return out;
+}
+
+export function getClientIp(request) {
+  return (
+    request.headers.get('CF-Connecting-IP') ||
+    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+    'unknown'
+  );
+}
+
+/**
+ * CSRF protection for cookie-authenticated state-changing requests.
+ * Checks Origin (or Referer origin) matches request origin or ALLOWED_ORIGINS env var.
+ */
+export function verifyCsrf(request, env = {}) {
+  const method = String(request.method || 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  const reqOrigin = (() => {
+    try { return new URL(request.url).origin; } catch { return ''; }
+  })();
+  const allowed = new Set([reqOrigin]);
+  if (env.ALLOWED_ORIGINS) {
+    String(env.ALLOWED_ORIGINS).split(',').map((s) => s.trim()).filter(Boolean).forEach((o) => allowed.add(o));
+  }
+  const origin = request.headers.get('Origin');
+  if (origin) {
+    return allowed.has(origin);
+  }
+  const referer = request.headers.get('Referer');
+  if (referer) {
+    try { return allowed.has(new URL(referer).origin); } catch { return false; }
+  }
+  // Allow same-origin non-browser clients (curl tests with no Origin/Referer) only if Sec-Fetch-Site isn't cross-site
+  const sfs = String(request.headers.get('Sec-Fetch-Site') || '').toLowerCase();
+  if (sfs && sfs !== 'same-origin' && sfs !== 'none') return false;
+  return true;
+}
+
+export function generateTrackingSecret() {
+  return randomTokenHex(18); // 36 hex chars (144 bits entropy)
+}
+
+export async function saveTrackingSecret(env, tokenCode, plainSecret) {
+  const hash = await sha256Hex('track:' + String(plainSecret || ''));
+  const map = await getSettingJson(env, 'tracking_secrets_json', {});
+  const safe = map && typeof map === 'object' ? { ...map } : {};
+  const entries = Object.entries(safe).slice(-1999);
+  const next = Object.fromEntries(entries);
+  next[String(tokenCode).toUpperCase()] = hash;
+  await setSetting(env, 'tracking_secrets_json', JSON.stringify(next));
+  return hash;
+}
+
+export async function verifyTrackingSecret(env, tokenCode, plainSecret) {
+  if (!tokenCode || !plainSecret) return false;
+  const map = await getSettingJson(env, 'tracking_secrets_json', {});
+  const stored = map && typeof map === 'object' ? map[String(tokenCode).toUpperCase()] : null;
+  if (!stored) return false;
+  const candidate = await sha256Hex('track:' + String(plainSecret || '').trim());
+  return timingSafeEqual(candidate, stored);
+}
+
+/**
+ * Redis-style TTL ephemeral store in D1 settings (zero migration, lazy expiry cleanup).
+ * Used for rate limiting, brute-force lockouts, and single-use hashed OTPs.
+ */
+async function loadEphemeral(env) {
+  const raw = await getSettingJson(env, 'ephemeral_kv_json', {});
+  const now = Date.now();
+  const clean = {};
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw)) {
+      if (v && Number(v.exp || 0) > now) clean[k] = v;
+    }
+  }
+  return clean;
+}
+
+async function saveEphemeral(env, store) {
+  const entries = Object.entries(store).slice(-800);
+  await setSetting(env, 'ephemeral_kv_json', JSON.stringify(Object.fromEntries(entries)));
+}
+
+export async function checkRateLimit(env, bucketKey, maxHits = 20, windowMs = 60000) {
+  const now = Date.now();
+  const store = await loadEphemeral(env);
+  const rec = store[bucketKey];
+  if (!rec || Number(rec.exp || 0) <= now) {
+    store[bucketKey] = { count: 1, exp: now + windowMs };
+    await saveEphemeral(env, store);
+    return { allowed: true, remaining: maxHits - 1, retryAfterSec: 0 };
+  }
+  if (Number(rec.count || 0) >= maxHits) {
+    return {
+      allowed: false,
+      remaining: 0,
+      retryAfterSec: Math.max(1, Math.ceil((Number(rec.exp) - now) / 1000)),
+    };
+  }
+  rec.count = Number(rec.count || 0) + 1;
+  store[bucketKey] = rec;
+  await saveEphemeral(env, store);
+  return { allowed: true, remaining: Math.max(0, maxHits - rec.count), retryAfterSec: 0 };
+}
+
+export async function checkAuthLockout(env, key) {
+  const store = await loadEphemeral(env);
+  const rec = store[`lock:${key}`];
+  if (rec && Number(rec.exp || 0) > Date.now() && Number(rec.count || 0) >= 5) {
+    return {
+      locked: true,
+      retryAfterSec: Math.max(1, Math.ceil((Number(rec.exp) - Date.now()) / 1000)),
+    };
+  }
+  return { locked: false, retryAfterSec: 0 };
+}
+
+export async function recordAuthFailure(env, key, maxAttempts = 5, lockMs = 15 * 60 * 1000) {
+  const store = await loadEphemeral(env);
+  const lk = `lock:${key}`;
+  const prev = store[lk];
+  const count = prev && Number(prev.exp || 0) > Date.now() ? Number(prev.count || 0) + 1 : 1;
+  store[lk] = { count, exp: Date.now() + lockMs };
+  await saveEphemeral(env, store);
+  return { count, locked: count >= maxAttempts };
+}
+
+export async function clearAuthFailures(env, key) {
+  const store = await loadEphemeral(env);
+  if (store[`lock:${key}`]) {
+    delete store[`lock:${key}`];
+    await saveEphemeral(env, store);
+  }
+}
+
+export async function issueHashedOtp(env, subjectKey, ttlMs = 10 * 60 * 1000) {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  const code = String(buf[0] % 1000000).padStart(6, '0');
+  const codeHash = await sha256Hex('otp:' + subjectKey + ':' + code);
+  const store = await loadEphemeral(env);
+  store[`otp:${subjectKey}`] = { hash: codeHash, attempts: 0, exp: Date.now() + ttlMs };
+  await saveEphemeral(env, store);
+  return code;
+}
+
+export async function verifyAndConsumeOtp(env, subjectKey, enteredCode) {
+  const store = await loadEphemeral(env);
+  const key = `otp:${subjectKey}`;
+  const rec = store[key];
+  if (!rec || Number(rec.exp || 0) <= Date.now()) {
+    if (rec) { delete store[key]; await saveEphemeral(env, store); }
+    return { ok: false, error: 'Code expired or not requested.' };
+  }
+  if (Number(rec.attempts || 0) >= 5) {
+    delete store[key];
+    await saveEphemeral(env, store);
+    return { ok: false, error: 'Too many wrong attempts. Request a new code.' };
+  }
+  const cand = await sha256Hex('otp:' + subjectKey + ':' + String(enteredCode || '').trim());
+  if (!timingSafeEqual(cand, String(rec.hash || ''))) {
+    rec.attempts = Number(rec.attempts || 0) + 1;
+    store[key] = rec;
+    await saveEphemeral(env, store);
+    return { ok: false, error: 'Invalid verification code.' };
+  }
+  // Single-use atomic consume!
+  delete store[key];
+  await saveEphemeral(env, store);
+  return { ok: true };
+}
+
+function redactObj(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (SENSITIVE_KEY_RE.test(k)) out[k] = '[REDACTED]';
+    else out[k] = v;
+  }
+  return out;
+}
+
+export async function writeAuditLog(env, { actor = 'system', role = '', action = '', target = '', before = null, after = null, ip = '' }) {
+  try {
+    const list = await getSettingJson(env, 'audit_log_json', []);
+    const next = [
+      {
+        ts: new Date().toISOString(),
+        actor: String(actor || '').slice(0, 64),
+        role: String(role || '').slice(0, 24),
+        action: String(action || '').slice(0, 64),
+        target: String(target || '').slice(0, 80),
+        ip: String(ip || '').slice(0, 48),
+        before: redactObj(before),
+        after: redactObj(after),
+      },
+      ...(Array.isArray(list) ? list : []),
+    ].slice(0, 500);
+    await setSetting(env, 'audit_log_json', JSON.stringify(next));
+  } catch {}
+}
+
+export async function verifyTurnstile(request, env, token) {
+  const secret = String(env.TURNSTILE_SECRET_KEY || '').trim();
+  if (!secret) return { ok: true, skipped: true }; // Graceful no-op when unconfigured
+  if (!token) return { ok: false, error: 'Please complete the human verification check.' };
+  try {
+    const fd = new URLSearchParams();
+    fd.set('secret', secret);
+    fd.set('response', String(token));
+    fd.set('remoteip', getClientIp(request));
+    const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: fd,
+    });
+    const data = await res.json().catch(() => null);
+    return data?.success ? { ok: true } : { ok: false, error: 'Human verification failed. Please retry.' };
+  } catch {
+    return { ok: false, error: 'Verification service unavailable. Please retry.' };
+  }
+}
+
+export async function computeRealAvgWait(env, dateStr, branch = null, fallbackMins = 15) {
+  try {
+    const q = branch
+      ? env.DB.prepare(
+          `SELECT COALESCE(AVG(CASE WHEN duration_min > 0 THEN duration_min ELSE NULL END), 0) AS avg_dur,
+                  COUNT(*) AS cnt
+           FROM tokens WHERE token_date = ?1 AND branch = ?2 AND status IN ('waiting', 'in_chair')`
+        ).bind(dateStr, branch)
+      : env.DB.prepare(
+          `SELECT COALESCE(AVG(CASE WHEN duration_min > 0 THEN duration_min ELSE NULL END), 0) AS avg_dur,
+                  COUNT(*) AS cnt
+           FROM tokens WHERE token_date = ?1 AND status IN ('waiting', 'in_chair')`
+        ).bind(dateStr);
+    const row = await q.first();
+    const avgDur = Number(row?.avg_dur || 0);
+    if (avgDur >= 5) return Math.round(avgDur);
+    const svcRow = await env.DB.prepare(`SELECT AVG(duration_min) AS avg_svc FROM services WHERE active = 1 AND duration_min > 0`).first();
+    const avgSvc = Number(svcRow?.avg_svc || 0);
+    return avgSvc >= 5 ? Math.round(avgSvc) : fallbackMins;
+  } catch {
+    return fallbackMins;
+  }
+}
+
+export function neutralizeCsvCell(val) {
+  const s = String(val ?? '');
+  const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+  return `"${safe.replace(/"/g, '""')}"`;
+}

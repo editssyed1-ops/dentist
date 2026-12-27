@@ -37,6 +37,7 @@ export async function onRequestGet({ request, env }) {
   const date = isValidDateStr(rawDate) ? rawDate : today;
   const branch = sess.role === 'reception' ? sess.branch : (url.searchParams.get('branch') || 'All');
   const showAll = url.searchParams.get('all') === '1';
+  const isFast = url.searchParams.get('fast') === '1';
 
   const baseSelect = `
     SELECT t.*, COALESCE(s.price_pkr, 0) AS service_price_pkr
@@ -66,12 +67,27 @@ export async function onRequestGet({ request, env }) {
   }
 
   let summaryResults = [];
+  let upcomingTokens = [];
+  try {
+    const upStmt =
+      branch !== 'All'
+        ? env.DB.prepare(
+            `${baseSelect} WHERE t.token_date > ?1 AND t.branch = ?2 AND t.status IN ('waiting', 'in_chair') ORDER BY t.token_date ASC, t.seq_number ASC LIMIT 100`
+          ).bind(today, normalizeBranch(branch))
+        : env.DB.prepare(
+            `${baseSelect} WHERE t.token_date > ?1 AND t.status IN ('waiting', 'in_chair') ORDER BY t.token_date ASC, t.seq_number ASC LIMIT 100`
+          ).bind(today);
+    const upRes = await upStmt.all();
+    upcomingTokens = upRes.results || [];
+  } catch {
+    upcomingTokens = [];
+  }
   const [{ results }, versionRow] = await Promise.all([
     tokensStmt.all(),
     env.DB.prepare(`SELECT value FROM settings WHERE key = 'queue_version'`).first(),
   ]);
 
-  try {
+  if (!isFast) try {
     const sRes = await env.DB.prepare(
       `SELECT token_date, branch, COUNT(*) AS total,
          SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,
@@ -111,16 +127,26 @@ export async function onRequestGet({ request, env }) {
     lateTokens = [];
   }
 
-  return jsonResponse({
-    today,
-    date,
-    branch,
-    queue_version: versionRow?.value || '0',
-    token_validity_days: validityDays,
-    tokens: results || [],
-    late_tokens: lateTokens,
-    date_summary: summaryResults,
-  });
+  return jsonResponse(
+    {
+      today,
+      date,
+      branch,
+      queue_version: versionRow?.value || '0',
+      token_validity_days: validityDays,
+      tokens: results || [],
+      upcoming_tokens: upcomingTokens,
+      late_tokens: lateTokens,
+      date_summary: summaryResults,
+      server_ts: Date.now(),
+    },
+    200,
+    {
+      'Cache-Control': 'no-store, no-cache, must-revalidate, private',
+      Pragma: 'no-cache',
+      Expires: '0',
+    }
+  );
 }
 
 export async function onRequestPost(context) {

@@ -408,7 +408,7 @@ export default function HomePage() {
         );
         return;
       }
-      setIssuedToken(data.token);
+      setIssuedToken({ ...data.token, tracking_url: data.tracking_url || '' });
       try {
         if ('BroadcastChannel' in window) {
           const ch = new BroadcastChannel('dwa-live-queue');
@@ -1132,7 +1132,7 @@ export default function HomePage() {
 
                   <div className="flex flex-wrap gap-3">
                     <Link
-                      href={`/track?q=${encodeURIComponent(issuedToken.token_code)}`}
+                      href={issuedToken.tracking_url || `/track?code=${encodeURIComponent(issuedToken.token_code)}`}
                       className="flex-1 rounded-full bg-[#0F1012] py-3.5 text-center text-xs font-bold text-white"
                     >
                       Track Live Status

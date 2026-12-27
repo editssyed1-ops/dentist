@@ -46,9 +46,11 @@ function format12h(hhmm?: string) {
 
 function TrackContent() {
   const params = useSearchParams();
-  const initialQ = params.get('q') || '';
-  const [q, setQ] = useState(initialQ);
-  const [activeQuery, setActiveQuery] = useState(initialQ);
+  const urlCode = params.get('code') || params.get('q') || '';
+  const urlSecret = params.get('secret') || '';
+  const [q, setQ] = useState(urlCode);
+  const [activeQuery, setActiveQuery] = useState(urlCode);
+  const [activeSecret, setActiveSecret] = useState(urlSecret);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [token, setToken] = useState<TrackedToken | null>(null);
@@ -116,13 +118,15 @@ function TrackContent() {
     }
   }
 
-  const fetchToken = useCallback(async (query: string, silent = false) => {
+  const fetchToken = useCallback(async (query: string, silent = false, secretOverride?: string) => {
     const clean = query.trim();
     if (!clean) return;
+    const sec = secretOverride !== undefined ? secretOverride : activeSecret;
     if (!silent) setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/tokens/track?q=${encodeURIComponent(clean)}`, {
+      const qs = `code=${encodeURIComponent(clean)}${sec ? `&secret=${encodeURIComponent(sec)}` : ''}`;
+      const res = await fetch(`/api/tokens/track?${qs}`, {
         cache: 'no-store',
       });
       const data = await res.json().catch(() => ({}));
@@ -139,15 +143,34 @@ function TrackContent() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [activeSecret]);
 
-  // Load initial query from URL
+  // Auto-load from private URL link OR the token booked inside this same browser
   useEffect(() => {
-    if (initialQ) {
-      setActiveQuery(initialQ);
-      fetchToken(initialQ);
+    if (urlCode) {
+      setActiveQuery(urlCode);
+      setActiveSecret(urlSecret);
+      if (urlSecret) {
+        try {
+          localStorage.setItem('dwa_browser_active_token', JSON.stringify({ code: urlCode, secret: urlSecret, ts: Date.now() }));
+        } catch {}
+      }
+      fetchToken(urlCode, false, urlSecret);
+      return;
     }
-  }, [initialQ, fetchToken]);
+    try {
+      const raw = localStorage.getItem('dwa_browser_active_token');
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved?.code && saved?.secret) {
+          setQ(saved.code);
+          setActiveQuery(saved.code);
+          setActiveSecret(saved.secret);
+          fetchToken(saved.code, false, saved.secret);
+        }
+      }
+    } catch {}
+  }, [urlCode, urlSecret]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Live auto-sync (BroadcastChannel instant + 3s background sync + tab focus)
   useEffect(() => {
@@ -164,7 +187,7 @@ function TrackContent() {
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener('focus', sync);
-    const iv = window.setInterval(sync, 1000);
+    const iv = window.setInterval(sync, 4000);
 
     return () => {
       ch?.close();
@@ -218,7 +241,7 @@ function TrackContent() {
             Track Your Live Token
           </h1>
           <p className="mt-2 text-sm text-neutral-300">
-            Enter your token code (e.g. <strong>DL 25-12-001</strong>) or registered phone number
+            Your token loads automatically in the browser where you booked. On another device, open your private booking link.
             for live queue position and assigned arrival time.
           </p>
 

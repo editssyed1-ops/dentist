@@ -405,11 +405,19 @@ export default function HomePage() {
       if (!res.ok || !data?.token) {
         setBookError(
           data?.error ||
-            'Booking requires your real D1 Database ID inside wrangler.toml and the SQL schema executed.'
+            'Unable to complete your booking right now. Please try again shortly.'
         );
         return;
       }
       setIssuedToken({ ...data.token, tracking_url: data.tracking_url || '' });
+      try {
+        if (data.tracking_secret && data.token?.token_code) {
+          localStorage.setItem(
+            'dwa_browser_active_token',
+            JSON.stringify({ code: data.token.token_code, secret: data.tracking_secret, ts: Date.now() })
+          );
+        }
+      } catch {}
       try {
         if ('BroadcastChannel' in window) {
           const ch = new BroadcastChannel('dwa-live-queue');
@@ -425,7 +433,7 @@ export default function HomePage() {
       setPassword('');
       setCreateAccount(false);
     } catch {
-      setBookError('Could not connect to the live queue server. Check D1 binding and retry.');
+      setBookError('Connection interrupted. Please check your internet and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -674,13 +682,13 @@ export default function HomePage() {
               <div>
                 <div className="text-[11px] text-neutral-400">Waiting</div>
                 <div className="tabular-nums mt-1 text-xl font-extrabold text-white">
-                  {queue?.waiting_count ?? 0}
+                  {queue ? queue.waiting_count : '—'}
                 </div>
               </div>
               <div>
                 <div className="text-[11px] text-neutral-400">Avg Wait</div>
                 <div className="tabular-nums mt-1 text-xl font-extrabold text-white">
-                  {queue?.avg_wait_min ?? 15}m
+                  {queue ? `${queue.avg_wait_min}m` : '—'}
                 </div>
               </div>
             </div>

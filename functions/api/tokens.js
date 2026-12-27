@@ -25,6 +25,7 @@ import {
   generateTrackingSecret,
   saveTrackingSecret,
   verifyCsrf,
+  parseCookies,
 } from '../_lib/security.js';
 import { sendBookingConfirmation } from '../_lib/notify.js';
 
@@ -178,7 +179,18 @@ export async function onRequestPost(context) {
       );
     }
 
-    const headers = {};
+    const headers = new Headers();
+    headers.set('Content-Type', 'application/json; charset=utf-8');
+    headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    try {
+      const prevCookies = parseCookies(request.headers.get('Cookie'));
+      const prevMap = prevCookies.dwa_track ? JSON.parse(prevCookies.dwa_track) : {};
+      const nextMap = prevMap && typeof prevMap === 'object' ? { ...prevMap } : {};
+      const trimmed = Object.fromEntries(Object.entries(nextMap).slice(-4));
+      trimmed[String(created.token_code).toUpperCase()] = trackingSecret;
+      headers.append('Set-Cookie', makeSessionCookie('dwa_track', JSON.stringify(trimmed), 7 * 86400));
+    } catch {}
     if (isRegistered) {
       const p = await env.DB.prepare(`SELECT id FROM patients WHERE phone = ?1`).bind(phone).first();
       if (p) {
@@ -186,12 +198,12 @@ export async function onRequestPost(context) {
         await env.DB.prepare(
           `INSERT INTO patient_sessions (token_hash, patient_id, expires_at) VALUES (?1, ?2, datetime('now', '+14 days'))`
         ).bind(await sha256Hex(rawTok), p.id).run();
-        headers['Set-Cookie'] = makeSessionCookie('dwa_patient', rawTok, 14 * 86400);
+        headers.append('Set-Cookie', makeSessionCookie('dwa_patient', rawTok, 14 * 86400));
       }
     }
 
-    return jsonResponse(
-      {
+    return new Response(
+      JSON.stringify({
         ok: true,
         token: created,
         tracking_secret: trackingSecret,
@@ -199,9 +211,8 @@ export async function onRequestPost(context) {
         auto_advanced_date: autoAdvancedDate,
         date_note: autoAdvancedDate ? `Today's ${branch} hours ended, so your reservation is scheduled for ${tokenDate}.` : '',
         account_created: isRegistered,
-      },
-      201,
-      headers
+      }),
+      { status: 201, headers }
     );
   } catch (err) {
     const msg = String(err?.message || '');

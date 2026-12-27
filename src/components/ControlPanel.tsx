@@ -531,7 +531,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) {
-      setErr(d.error || 'Login failed. Check ADMIN_PASSWORD in Cloudflare Environment Variables.');
+      setErr(d.error || 'Sign-in failed. Please check your credentials and try again.');
       return;
     }
     setAuthed(true);
@@ -747,7 +747,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
                   type={showPw ? 'text' : 'password'}
                   value={pw}
                   onChange={(e) => setPw(e.target.value)}
-                  placeholder="Enter ADMIN_PASSWORD"
+                  placeholder="Enter owner password"
                   className="w-full rounded-xl border border-white/15 bg-[#0F1012] px-4 py-3 pr-11 text-sm text-white outline-none focus:border-white"
                 />
                 <button
@@ -774,7 +774,7 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
 
           <p className="mt-6 text-center text-[11px] leading-relaxed text-neutral-400">
             Uses your Cloudflare Pages Environment Variable{' '}
-            <code className="rounded bg-white/10 px-1.5 py-0.5 text-white">ADMIN_PASSWORD</code>.
+            your owner credentials.
           </p>
           <div className="mt-4 text-center">
             <Link

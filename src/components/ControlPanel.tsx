@@ -1016,6 +1016,35 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
           {/* TAB: LIVE QUEUE (Today Only — Clean Fixed Columns + View Invoice) */}
           {tab === 'queue' && (
             <div className="overflow-hidden rounded-[26px] bg-white shadow-sm">
+          {upcomingTokens.length > 0 && (
+            <div className="mb-5 rounded-[24px] border border-[#0F1012]/10 bg-[#F7FCE0] p-4 shadow-sm">
+              <div className="mb-2.5 flex items-center justify-between">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#0F1012]">
+                  Upcoming Advance Bookings ({upcomingTokens.length})
+                </div>
+                <span className="text-[11px] font-semibold text-[#4B5357]">
+                  Booked for tomorrow / future dates
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {upcomingTokens.slice(0, 9).map((ut: any) => (
+                  <div
+                    key={ut.id}
+                    className="flex items-center justify-between rounded-xl border border-black/10 bg-white px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-extrabold text-[#0F1012]">{ut.token_code}</div>
+                      <div className="text-[11px] text-[#5A6266]">{ut.patient_name}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-bold text-[#0F1012]">{ut.token_date}</div>
+                      <div className="text-[10px] font-semibold text-[#646B70]">{ut.branch}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[880px] table-fixed text-left text-sm">
                   <thead className="border-b border-black/10 bg-[#F7F8F9] text-[11px] font-bold uppercase tracking-wide text-[#646B70]">
@@ -1237,35 +1266,6 @@ export function ControlPanel({ lockedBranch }: { lockedBranch?: 'DHA Phase 5' | 
 
             return (
               <div className="space-y-5">
-          {tab === 'queue' && upcomingTokens.length > 0 && (
-            <div className="mb-5 rounded-[24px] border border-[#0F1012]/10 bg-[#F7FCE0] p-4 shadow-sm">
-              <div className="mb-2.5 flex items-center justify-between">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-[#0F1012]">
-                  Upcoming Advance Bookings ({upcomingTokens.length})
-                </div>
-                <span className="text-[11px] font-semibold text-[#4B5357]">
-                  Booked for tomorrow / future dates
-                </span>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {upcomingTokens.slice(0, 9).map((ut: any) => (
-                  <div
-                    key={ut.id}
-                    className="flex items-center justify-between rounded-xl border border-black/10 bg-white px-3 py-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-extrabold text-[#0F1012]">{ut.token_code}</div>
-                      <div className="text-[11px] text-[#5A6266]">{ut.patient_name}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-bold text-[#0F1012]">{ut.token_date}</div>
-                      <div className="text-[10px] font-semibold text-[#646B70]">{ut.branch}</div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
                 <div className="grid gap-4 sm:grid-cols-3">
                   <div className="rounded-[24px] bg-white p-5 shadow-sm">
                     <div className="text-xs font-semibold text-[#646B70]">Total Records</div>
